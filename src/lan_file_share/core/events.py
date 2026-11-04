@@ -1,0 +1,80 @@
+"""Domain events published by the server, plus a tiny thread-safe bus.
+
+The server never talks to a UI or prints anything; front ends (CLI, GUI)
+subscribe to the bus and decide how to present events.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import ShareConfig
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ServerStarted:
+    config: ShareConfig
+
+
+@dataclass(frozen=True, slots=True)
+class ServerStopped:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class RequestServed:
+    client: str
+    method: str
+    path: str
+    status: int
+
+
+@dataclass(frozen=True, slots=True)
+class FileReceived:
+    client: str
+    path: Path
+    size: int
+
+
+@dataclass(frozen=True, slots=True)
+class UploadRejected:
+    client: str
+    reason: str
+
+
+Event = ServerStarted | ServerStopped | RequestServed | FileReceived | UploadRejected
+
+
+class EventBus:
+    """Synchronous publish/subscribe. Subscribers run on the publisher's thread."""
+
+    def __init__(self) -> None:
+        self._subscribers: list[Callable[[Event], None]] = []
+        self._lock = threading.Lock()
+
+    def subscribe(self, callback: Callable[[Event], None]) -> Callable[[], None]:
+        """Register a callback; returns a function that unsubscribes it."""
+        with self._lock:
+            self._subscribers.append(callback)
+
+        def unsubscribe() -> None:
+            with self._lock:
+                if callback in self._subscribers:
+                    self._subscribers.remove(callback)
+
+        return unsubscribe
+
+    def publish(self, event: Event) -> None:
+        with self._lock:
+            subscribers = list(self._subscribers)
+        for callback in subscribers:
+            try:
+                callback(event)
+            except Exception:  # a broken subscriber must never break the server
+                log.exception("Event subscriber failed for %r", event)

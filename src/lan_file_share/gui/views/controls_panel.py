@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (
+    QComboBox,
+    QFileDialog,
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QHBoxLayout,
+    QLineEdit,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+)
+
+from ...core import ShareConfig
+from .. import theme
+from ..settings import Preferences
+from ..widgets.helpers import make_card, make_label, repolish
+from ..widgets.toggle import Toggle
+
+
+class ControlsPanel(QFrame):
+    """Left card: what to share and how. Emits intents; owns no server logic."""
+
+    toggle_requested = Signal()
+    network_changed = Signal()
+
+    def __init__(self, ips: list[str], prefs: Preferences):
+        super().__init__()
+        make_card(self)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(26, 24, 26, 24)
+        layout.setSpacing(8)
+
+        layout.addWidget(make_label("FOLDER TO SHARE", "section"))
+        row = QHBoxLayout()
+        self._folder = QLineEdit(prefs.folder)
+        self._folder.setReadOnly(True)
+        self._browse = QPushButton("Browse")
+        self._browse.setObjectName("ghost")
+        self._browse.setCursor(Qt.PointingHandCursor)
+        self._browse.clicked.connect(self._pick_folder)
+        row.addWidget(self._folder, 1)
+        row.addWidget(self._browse)
+        layout.addLayout(row)
+        layout.addSpacing(10)
+
+        layout.addWidget(make_label("NETWORK", "section"))
+        self._ip = QComboBox()
+        self._ip.addItems(ips)
+        self._ip.currentIndexChanged.connect(lambda _: self.network_changed.emit())
+        layout.addWidget(self._ip)
+        layout.addSpacing(10)
+
+        layout.addWidget(make_label("PORT", "section"))
+        self._port = QSpinBox()
+        self._port.setRange(1024, 65535)
+        self._port.setValue(prefs.port)
+        layout.addWidget(self._port)
+        layout.addSpacing(14)
+
+        self._upload = Toggle("Allow phone to upload files")
+        self._upload.setChecked(prefs.allow_upload)
+        layout.addWidget(self._upload)
+        layout.addWidget(make_label("Uploaded files land in the shared folder.", "hint"))
+
+        layout.addStretch(1)
+
+        self._button = QPushButton("Start sharing")
+        self._button.setObjectName("primary")
+        self._button.setCursor(Qt.PointingHandCursor)
+        self._button.clicked.connect(self.toggle_requested)
+        self._glow = QGraphicsDropShadowEffect(self._button)
+        self._glow.setBlurRadius(36)
+        self._glow.setOffset(0, 8)
+        self._button.setGraphicsEffect(self._glow)
+        layout.addWidget(self._button)
+        self.set_running(False)
+
+    # ---- values ----
+    def folder(self) -> str:
+        return self._folder.text()
+
+    def set_folder(self, path: str) -> None:
+        self._folder.setText(path)
+
+    def selected_ip(self) -> str:
+        return self._ip.currentText()
+
+    def preferences(self) -> Preferences:
+        return Preferences(self.folder(), self._port.value(), self._upload.isChecked())
+
+    def build_config(self) -> ShareConfig:
+        """Raises ConfigError if the current choices are invalid."""
+        return ShareConfig(
+            root=Path(self.folder()),
+            port=self._port.value(),
+            allow_upload=self._upload.isChecked(),
+        )
+
+    # ---- state ----
+    def set_running(self, running: bool) -> None:
+        for widget in (self._browse, self._port, self._upload):
+            widget.setEnabled(not running)
+        self._button.setText("Stop sharing" if running else "Start sharing")
+        self._button.setProperty("running", running)
+        repolish(self._button)
+        glow = QColor(theme.RED if running else theme.ACCENT_A)
+        glow.setAlpha(120)
+        self._glow.setColor(glow)
+
+    def _pick_folder(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "Choose a folder to share", self.folder())
+        if path:
+            self.set_folder(path)

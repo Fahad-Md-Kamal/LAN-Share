@@ -1,0 +1,90 @@
+"""HTML served to the phone's browser: a mobile-friendly directory listing with an upload form."""
+
+from __future__ import annotations
+
+import html
+import urllib.parse
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from ..units import human_size
+
+
+@dataclass(frozen=True, slots=True)
+class ListingEntry:
+    name: str
+    is_dir: bool
+    size: int | None = None
+
+
+_CSS = """
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.4 system-ui, sans-serif; color: #e9ebff;
+       background: radial-gradient(circle at 0 0, #2b2170 0, #0e1020 55%) fixed; min-height: 100vh; }
+main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 16px; word-break: break-all; }
+h2 { font-size: 15px; margin: 0 0 12px; color: #8c93bd; letter-spacing: .08em; text-transform: uppercase; }
+ul { list-style: none; margin: 0; padding: 0; background: #161a30; border: 1px solid #252a4a; border-radius: 16px; overflow: hidden; }
+li + li { border-top: 1px solid #252a4a; }
+a { display: flex; gap: 12px; align-items: center; padding: 14px 16px; color: inherit; text-decoration: none; }
+a:active { background: #1e2342; }
+.name { flex: 1; word-break: break-all; }
+.size { color: #8c93bd; font-size: 13px; white-space: nowrap; }
+.upload { margin-top: 24px; padding: 18px; background: #161a30; border: 1px solid #252a4a; border-radius: 16px; }
+input[type=file] { width: 100%; margin-bottom: 12px; color: #8c93bd; }
+button { width: 100%; padding: 14px; border: 0; border-radius: 12px; font: inherit; font-weight: 700; color: #fff;
+         background: linear-gradient(90deg, #7c5cff, #25c6ff); }
+progress { width: 100%; margin-top: 12px; }
+"""
+
+_UPLOAD_SECTION = """
+<section class="upload">
+  <h2>Send to this PC</h2>
+  <form id="upload" method="POST" enctype="multipart/form-data">
+    <input type="file" name="file" multiple required>
+    <button type="submit">Upload</button>
+    <progress id="progress" max="100" value="0" hidden></progress>
+  </form>
+</section>
+<script>
+const form = document.getElementById('upload');
+const bar = document.getElementById('progress');
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const xhr = new XMLHttpRequest();
+  xhr.open('POST', location.href);
+  xhr.upload.onprogress = (ev) => { if (ev.lengthComputable) { bar.hidden = false; bar.value = ev.loaded / ev.total * 100; } };
+  xhr.onload = () => xhr.status < 400 ? location.reload() : alert('Upload failed (' + xhr.status + ')');
+  xhr.onerror = () => alert('Upload failed');
+  xhr.send(new FormData(form));
+});
+</script>
+"""
+
+
+def render_listing(display_path: str, entries: Iterable[ListingEntry], allow_upload: bool) -> bytes:
+    rows = []
+    if display_path != "/":
+        rows.append('<li><a href="../"><span>↩</span><span class="name">..</span></a></li>')
+    for entry in entries:
+        shown = entry.name + ("/" if entry.is_dir else "")
+        icon = "📁" if entry.is_dir else "📄"
+        size = human_size(entry.size) if entry.size is not None and not entry.is_dir else ""
+        rows.append(
+            f'<li><a href="{urllib.parse.quote(shown)}">'
+            f"<span>{icon}</span>"
+            f'<span class="name">{html.escape(shown)}</span>'
+            f'<span class="size">{size}</span></a></li>'
+        )
+
+    title = html.escape(display_path, quote=False)
+    page = (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{title}</title><style>{_CSS}</style></head><body><main>"
+        f"<h1>{title}</h1><ul>{''.join(rows)}</ul>"
+        f"{_UPLOAD_SECTION if allow_upload else ''}"
+        "</main></body></html>"
+    )
+    return page.encode("utf-8")
