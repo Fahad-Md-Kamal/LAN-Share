@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import threading
 
 import qrcode
@@ -12,9 +13,11 @@ from ..core import (
     ConfigError,
     Event,
     FileReceived,
+    FirewallStatus,
     ServerStartError,
     ShareConfig,
     ShareServer,
+    UfwFirewall,
     UploadRejected,
 )
 from ..core.config import DEFAULT_PORT
@@ -31,6 +34,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default: {DEFAULT_PORT})")
     parser.add_argument("--upload", action="store_true", help="let the phone upload files into the folder")
     parser.add_argument("--max-upload-mb", type=int, metavar="MB", help="reject uploads larger than this")
+    parser.add_argument(
+        "--open-firewall",
+        action="store_true",
+        help="open the port in ufw while sharing and close it again on exit (asks for your sudo password)",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -41,6 +49,14 @@ def _print_event(event: Event) -> None:
             print(f"  received: {path} ({human_size(size)})")
         case UploadRejected(reason=reason):
             print(f"  upload rejected: {reason}")
+        case FirewallStatus(kind=kind, port=port, detail=detail):
+            messages = {
+                "opened": f"firewall: opened port {port} (will be closed when you stop)",
+                "closed": f"firewall: closed port {port}",
+                "skipped": f"firewall: left unchanged: {detail}",
+                "failed": f"firewall: {detail}",
+            }
+            print(f"  {messages[kind]}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -51,13 +67,18 @@ def main(argv: list[str] | None = None) -> int:
             root=args.directory,
             port=args.port,
             allow_upload=args.upload,
+            open_firewall=args.open_firewall,
             max_upload_bytes=args.max_upload_mb * 1024 * 1024 if args.max_upload_mb else None,
         )
     except ConfigError as e:
         print(f"error: {e}")
         return 2
 
-    server = ShareServer()
+    # Turn SIGTERM into the Ctrl+C path so the firewall rule is always cleaned up.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+
+    firewall = UfwFirewall(elevate="sudo") if UfwFirewall.available() else None
+    server = ShareServer(firewall=firewall)
     server.bus.subscribe(_print_event)
     try:
         server.start(config)

@@ -14,6 +14,7 @@ LAN Share runs a small web server on your computer. Your phone opens it in its n
   - Existing files are never overwritten (`photo (1).jpg`).
   - A partial transfer never leaves a truncated file behind.
   - Filenames are sanitized and paths can't escape the shared folder.
+- **Optional firewall help (Ubuntu/ufw).** Open the port while sharing and close it again when you stop, so it isn't left exposed.
 - **Picks the right network address.** It prefers your WiFi interface and skips Docker bridge addresses.
 - **Live activity.** The app shows connected devices, requests, received files and a running log.
 - **Mobile-friendly pages.** The directory listing and upload form are designed for small screens.
@@ -54,6 +55,7 @@ uv run lan-share                       # share the current directory (download o
 uv run lan-share ~/Downloads           # share a specific folder
 uv run lan-share ~/Downloads --upload  # also let the phone upload into it
 uv run lan-share --port 9000 --max-upload-mb 500
+uv run lan-share --open-firewall       # open the port in ufw for this session only
 ```
 
 It prints the URLs and a QR code in the terminal. Press `Ctrl+C` to stop.
@@ -64,8 +66,21 @@ It prints the URLs and a QR code in the terminal. Press `Ctrl+C` to stop.
 
 - The phone and PC must be on the same network.
 - Make sure the address you scanned is your WiFi address (usually `192.168.x.x` or `10.x.x.x`), not a Docker or VPN address. In the app, change it under **Network**.
-- Check your firewall. On Ubuntu with ufw: `sudo ufw status`, then `sudo ufw allow 8000/tcp` (use your port).
+- Check your firewall. On Ubuntu with ufw, either let LAN Share handle it (see below) or do it by hand: `sudo ufw status`, then `sudo ufw allow 8000/tcp` (use your port).
 - Many office and guest networks enable **client isolation**, which blocks device-to-device traffic. Turn on your phone's hotspot, connect the PC to it, and start sharing again.
+
+### Letting LAN Share manage the firewall (ufw)
+
+If ufw is installed, the app shows **Open firewall port while sharing**, and the CLI has `--open-firewall`. It's off by default.
+
+- When sharing starts, LAN Share adds a rule allowing inbound TCP on the chosen port. The app asks for your password through the system prompt (`pkexec`); the CLI uses `sudo`.
+- When you stop sharing, or quit, it removes that rule again.
+- It only removes a rule it added itself. If you had already allowed the port, your rule is left alone.
+- If ufw isn't enabled, nothing is changed and no password is requested.
+- If the firewall can't be changed (for example you cancel the password prompt), sharing still starts and the activity log tells you what happened.
+- If the app is killed abruptly (for example `kill -9` or a crash), the rule can be left behind. Remove it with `sudo ufw delete allow in proto tcp to any port 8000`, using your port.
+
+Only ufw is supported for now. Firewalls such as firewalld or nftables can be added by implementing the `Firewall` protocol in `core/firewall.py`.
 
 ## Security
 
@@ -87,6 +102,7 @@ src/lan_file_share/
     multipart.py   Incremental multipart/form-data parser
     uploads.py     Atomic file sink (.part file, renamed when complete)
     paths.py       Path-traversal and filename safety
+    firewall.py    Optional ufw integration: open the port, then close it
     events.py      Domain events and a thread-safe EventBus
     stats.py       Session counters built from events
     network.py     LAN address discovery

@@ -9,7 +9,15 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
-from ..core import Event, FileReceived, RequestServed, SessionStats, ShareConfig, ShareServer
+from ..core import (
+    Event,
+    FileReceived,
+    RequestServed,
+    SessionStats,
+    ShareConfig,
+    ShareServer,
+    UfwFirewall,
+)
 
 
 class ShareController(QObject):
@@ -21,7 +29,9 @@ class ShareController(QObject):
 
     def __init__(self, server: ShareServer | None = None) -> None:
         super().__init__()
-        self._server = server or ShareServer()
+        # pkexec shows a graphical password prompt, so no terminal is needed.
+        firewall = UfwFirewall(elevate="pkexec") if UfwFirewall.available() else None
+        self._server = server or ShareServer(firewall=firewall)
         self.stats = SessionStats()
         self._server.bus.subscribe(self._incoming.emit)
         self._incoming.connect(self._dispatch)

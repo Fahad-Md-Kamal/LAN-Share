@@ -13,6 +13,7 @@ class Preferences:
     folder: str
     port: int = DEFAULT_PORT
     allow_upload: bool = False
+    open_firewall: bool = False
 
 
 def default_folder() -> str:
@@ -34,9 +35,11 @@ class AppSettings:
             folder=folder,
             port=int(self._store.value("port", DEFAULT_PORT, type=int)),
             allow_upload=bool(self._store.value("allow_upload", False, type=bool)),
+            open_firewall=bool(self._store.value("open_firewall", False, type=bool)),
         )
 
     def save(self, prefs: Preferences) -> None:
         self._store.setValue("folder", prefs.folder)
         self._store.setValue("port", prefs.port)
         self._store.setValue("allow_upload", prefs.allow_upload)
+        self._store.setValue("open_firewall", prefs.open_firewall)

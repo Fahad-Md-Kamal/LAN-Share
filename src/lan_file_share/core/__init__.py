@@ -6,11 +6,13 @@ from .events import (
     Event,
     EventBus,
     FileReceived,
+    FirewallStatus,
     RequestServed,
     ServerStarted,
     ServerStopped,
     UploadRejected,
 )
+from .firewall import Firewall, FirewallError, UfwFirewall
 from .server import ShareServer
 from .stats import SessionStats
 
@@ -19,6 +21,9 @@ __all__ = [
     "Event",
     "EventBus",
     "FileReceived",
+    "Firewall",
+    "FirewallError",
+    "FirewallStatus",
     "RequestServed",
     "ServerStartError",
     "ServerStarted",
@@ -27,5 +32,6 @@ __all__ = [
     "ShareConfig",
     "ShareError",
     "ShareServer",
+    "UfwFirewall",
     "UploadRejected",
 ]

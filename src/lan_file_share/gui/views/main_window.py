@@ -6,7 +6,7 @@ from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColor, QPainter, QRadialGradient
 from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
-from ...core import Event, ShareError
+from ...core import Event, ShareError, UfwFirewall
 from ...core.network import build_url, discover_ips
 from .. import theme
 from ..controller import ShareController
@@ -31,7 +31,7 @@ class MainWindow(QWidget):
         self._controller = controller or ShareController()
         self._settings = settings or AppSettings()
 
-        self._controls = ControlsPanel(discover_ips(), self._settings.load())
+        self._controls = ControlsPanel(discover_ips(), self._settings.load(), UfwFirewall.available())
         self._share = SharePanel()
 
         outer = QVBoxLayout(self)

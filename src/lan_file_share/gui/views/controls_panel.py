@@ -29,8 +29,9 @@ class ControlsPanel(QFrame):
     toggle_requested = Signal()
     network_changed = Signal()
 
-    def __init__(self, ips: list[str], prefs: Preferences):
+    def __init__(self, ips: list[str], prefs: Preferences, firewall_available: bool = False):
         super().__init__()
+        self._firewall_available = firewall_available
         make_card(self)
 
         layout = QVBoxLayout(self)
@@ -69,6 +70,15 @@ class ControlsPanel(QFrame):
         layout.addWidget(self._upload)
         layout.addWidget(make_label("Uploaded files land in the shared folder.", "hint"))
 
+        self._firewall = Toggle("Open firewall port while sharing")
+        self._firewall.setChecked(prefs.open_firewall and firewall_available)
+        if firewall_available:
+            layout.addSpacing(10)
+            layout.addWidget(self._firewall)
+            layout.addWidget(make_label("Uses ufw; asks for your password, and closes the port when you stop.", "hint"))
+        else:
+            self._firewall.hide()
+
         layout.addStretch(1)
 
         self._button = QPushButton("Start sharing")
@@ -93,7 +103,7 @@ class ControlsPanel(QFrame):
         return self._ip.currentText()
 
     def preferences(self) -> Preferences:
-        return Preferences(self.folder(), self._port.value(), self._upload.isChecked())
+        return Preferences(self.folder(), self._port.value(), self._upload.isChecked(), self._firewall.isChecked())
 
     def build_config(self) -> ShareConfig:
         """Raises ConfigError if the current choices are invalid."""
@@ -101,11 +111,12 @@ class ControlsPanel(QFrame):
             root=Path(self.folder()),
             port=self._port.value(),
             allow_upload=self._upload.isChecked(),
+            open_firewall=self._firewall_available and self._firewall.isChecked(),
         )
 
     # ---- state ----
     def set_running(self, running: bool) -> None:
-        for widget in (self._browse, self._port, self._upload):
+        for widget in (self._browse, self._port, self._upload, self._firewall):
             widget.setEnabled(not running)
         self._button.setText("Stop sharing" if running else "Start sharing")
         self._button.setProperty("running", running)

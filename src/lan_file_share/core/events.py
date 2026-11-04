@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from .config import ShareConfig
 
@@ -48,7 +49,14 @@ class UploadRejected:
     reason: str
 
 
-Event = ServerStarted | ServerStopped | RequestServed | FileReceived | UploadRejected
+@dataclass(frozen=True, slots=True)
+class FirewallStatus:
+    kind: Literal["opened", "closed", "skipped", "failed"]
+    port: int
+    detail: str = ""
+
+
+Event = ServerStarted | ServerStopped | RequestServed | FileReceived | UploadRejected | FirewallStatus
 
 
 class EventBus:

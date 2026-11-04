@@ -6,7 +6,8 @@ from http.server import ThreadingHTTPServer
 
 from .config import ShareConfig
 from .errors import ServerStartError
-from .events import EventBus, ServerStarted, ServerStopped
+from .events import EventBus, FirewallStatus, ServerStarted, ServerStopped
+from .firewall import Firewall, FirewallError
 from .handler import make_handler
 
 
@@ -24,8 +25,10 @@ class _HTTPServer(ThreadingHTTPServer):
 class ShareServer:
     """Owns the HTTP server and its thread. Reports activity through `bus`."""
 
-    def __init__(self, bus: EventBus | None = None) -> None:
+    def __init__(self, bus: EventBus | None = None, firewall: Firewall | None = None) -> None:
         self.bus = bus or EventBus()
+        self._firewall = firewall
+        self._opened_port: int | None = None  # set only if *we* added the firewall rule
         self._httpd: _HTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._config: ShareConfig | None = None
@@ -57,6 +60,8 @@ class ShareServer:
         )
         self._thread.start()
         self.bus.publish(ServerStarted(config))
+        if config.open_firewall:
+            self._open_firewall(httpd.server_address[1])
 
     def stop(self) -> None:
         if self._httpd is None:
@@ -67,4 +72,35 @@ class ShareServer:
         httpd.server_close()
         if thread is not None:
             thread.join(timeout=2)
+        self._close_firewall()
         self.bus.publish(ServerStopped())
+
+    def _open_firewall(self, port: int) -> None:
+        """A firewall problem never stops sharing; it is reported and the user can fix it."""
+        if self._firewall is None:
+            self.bus.publish(FirewallStatus("skipped", port, "no supported firewall (ufw) found"))
+            return
+        try:
+            outcome = self._firewall.open_port(port)
+        except FirewallError as e:
+            self.bus.publish(FirewallStatus("failed", port, str(e)))
+            return
+        match outcome:
+            case "added":
+                self._opened_port = port
+                self.bus.publish(FirewallStatus("opened", port))
+            case "existing":
+                self.bus.publish(FirewallStatus("skipped", port, "already allowed; leaving your rule untouched"))
+            case "inactive":
+                self.bus.publish(FirewallStatus("skipped", port, "firewall is not enabled; nothing to open"))
+
+    def _close_firewall(self) -> None:
+        port, self._opened_port = self._opened_port, None
+        if port is None or self._firewall is None:
+            return
+        try:
+            self._firewall.close_port(port)
+        except FirewallError as e:
+            self.bus.publish(FirewallStatus("failed", port, f"could not close port {port}: {e}"))
+        else:
+            self.bus.publish(FirewallStatus("closed", port))

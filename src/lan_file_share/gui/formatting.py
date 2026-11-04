@@ -5,6 +5,7 @@ from __future__ import annotations
 from ..core import (
     Event,
     FileReceived,
+    FirewallStatus,
     RequestServed,
     ServerStarted,
     ServerStopped,
@@ -31,4 +32,12 @@ def describe(event: Event) -> ActivityEntry | None:
             return "received", f"File received: {path.name} ({human_size(size)})"
         case UploadRejected(client=client, reason=reason):
             return "error", f"{client}  upload rejected: {reason}"
+        case FirewallStatus(kind="opened", port=port):
+            return "info", f"Firewall: opened port {port} (closes when you stop)"
+        case FirewallStatus(kind="closed", port=port):
+            return "info", f"Firewall: closed port {port}"
+        case FirewallStatus(kind="skipped", detail=detail):
+            return "info", f"Firewall: left unchanged: {detail}"
+        case FirewallStatus(kind="failed", detail=detail):
+            return "error", f"Firewall: {detail}"
     return None

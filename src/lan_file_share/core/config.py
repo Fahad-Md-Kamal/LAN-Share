@@ -15,6 +15,7 @@ class ShareConfig:
     root: Path
     port: int = DEFAULT_PORT
     allow_upload: bool = False
+    open_firewall: bool = False  # open the port while sharing, close it afterwards
     host: str = "0.0.0.0"
     max_upload_bytes: int | None = None
 
