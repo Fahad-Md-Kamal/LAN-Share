@@ -14,14 +14,16 @@ from ..core import (
     Event,
     FileReceived,
     FirewallStatus,
+    NgrokTunnel,
     ServerStartError,
     ShareConfig,
     ShareServer,
+    TunnelStatus,
     UfwFirewall,
     UploadRejected,
 )
 from ..core.config import DEFAULT_PORT
-from ..core.network import build_url, discover_ips
+from ..core.network import build_url, discover_ips, with_token
 from ..core.units import human_size
 
 
@@ -39,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="open the port in ufw while sharing and close it again on exit (asks for your sudo password)",
     )
+    parser.add_argument(
+        "--ngrok",
+        action="store_true",
+        help="also share over the internet through ngrok; links then require a secret access code",
+    )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -49,6 +56,10 @@ def _print_event(event: Event) -> None:
             print(f"  received: {path} ({human_size(size)})")
         case UploadRejected(reason=reason):
             print(f"  upload rejected: {reason}")
+        case TunnelStatus(kind="starting"):
+            print("  internet: starting ngrok…")
+        case TunnelStatus(kind="failed", detail=detail):
+            print(f"  internet: {detail}")
         case FirewallStatus(kind=kind, port=port, detail=detail):
             messages = {
                 "opened": f"firewall: opened port {port} (will be closed when you stop)",
@@ -78,7 +89,11 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
 
     firewall = UfwFirewall(elevate="sudo") if UfwFirewall.available() else None
-    server = ShareServer(firewall=firewall)
+    tunnel = NgrokTunnel() if args.ngrok and NgrokTunnel.available() else None
+    if args.ngrok and tunnel is None:
+        print("error: --ngrok needs the ngrok command (https://ngrok.com/download)")
+        return 2
+    server = ShareServer(firewall=firewall, tunnel=tunnel)
     server.bus.subscribe(_print_event)
     try:
         server.start(config)
@@ -86,16 +101,26 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {e}")
         return 1
 
-    urls = [build_url(ip, config.port) for ip in discover_ips()]
+    if args.ngrok:
+        server.start_tunnel()  # blocks until ngrok is up; a failure is printed and we stay local-only
+
+    token = server.access_token  # None unless the tunnel came up
+    urls = [with_token(build_url(ip, config.port), token) for ip in discover_ips()]
+    public = with_token(server.public_url, token) if server.public_url else None
+
     print(f"Sharing: {config.root}")
     print(f"Mode:    {'download + upload' if config.allow_upload else 'download only'}")
     print("Open on your phone (same WiFi):")
     for url in urls:
         print(f"  {url}")
+    if public:
+        print("Open from anywhere (internet, access code included):")
+        print(f"  {public}")
 
-    print(f"\nScan to open {urls[0]}\n")
+    qr_url = public or urls[0]
+    print(f"\nScan to open {qr_url}\n")
     qr = qrcode.QRCode(border=1)
-    qr.add_data(urls[0])
+    qr.add_data(qr_url)
     qr.make()
     qr.print_ascii(invert=True)
 

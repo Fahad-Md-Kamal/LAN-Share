@@ -47,6 +47,16 @@ QPushButton#ghost {{
 }}
 QPushButton#ghost:hover {{ background: #272d55; border-color: {ACCENT_A}; }}
 QPushButton#ghost:disabled {{ color: {MUTED}; }}
+QPushButton#seg {{
+    background: transparent; border: 1px solid {BORDER}; border-radius: 10px;
+    padding: 5px 14px; font-size: 12px; font-weight: 700; color: {MUTED};
+}}
+QPushButton#seg:hover:!checked:enabled {{ border-color: {ACCENT_A}; color: {TEXT}; }}
+QPushButton#seg:checked {{
+    border: none; color: white;
+    background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ACCENT_A}, stop:1 {ACCENT_B});
+}}
+QPushButton#seg:disabled {{ color: #4a5075; }}
 QPushButton#primary {{
     border: none; border-radius: 14px; padding: 15px; font-size: 15px; font-weight: 800; color: white;
     background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 {ACCENT_A}, stop:1 {ACCENT_B});

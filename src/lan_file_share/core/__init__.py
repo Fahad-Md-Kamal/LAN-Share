@@ -10,11 +10,13 @@ from .events import (
     RequestServed,
     ServerStarted,
     ServerStopped,
+    TunnelStatus,
     UploadRejected,
 )
 from .firewall import Firewall, FirewallError, UfwFirewall
 from .server import ShareServer
 from .stats import SessionStats
+from .tunnel import NgrokTunnel, Tunnel, TunnelError
 
 __all__ = [
     "ConfigError",
@@ -24,6 +26,7 @@ __all__ = [
     "Firewall",
     "FirewallError",
     "FirewallStatus",
+    "NgrokTunnel",
     "RequestServed",
     "ServerStartError",
     "ServerStarted",
@@ -32,6 +35,9 @@ __all__ = [
     "ShareConfig",
     "ShareError",
     "ShareServer",
+    "Tunnel",
+    "TunnelError",
+    "TunnelStatus",
     "UfwFirewall",
     "UploadRejected",
 ]

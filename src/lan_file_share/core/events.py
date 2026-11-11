@@ -56,7 +56,22 @@ class FirewallStatus:
     detail: str = ""
 
 
-Event = ServerStarted | ServerStopped | RequestServed | FileReceived | UploadRejected | FirewallStatus
+@dataclass(frozen=True, slots=True)
+class TunnelStatus:
+    kind: Literal["starting", "started", "stopped", "failed"]
+    url: str = ""  # public base URL, set when kind == "started"
+    detail: str = ""
+
+
+Event = (
+    ServerStarted
+    | ServerStopped
+    | RequestServed
+    | FileReceived
+    | UploadRejected
+    | FirewallStatus
+    | TunnelStatus
+)
 
 
 class EventBus:

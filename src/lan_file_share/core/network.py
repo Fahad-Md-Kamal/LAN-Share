@@ -28,6 +28,11 @@ def build_url(ip: str, port: int) -> str:
     return f"http://{ip}:{port}/"
 
 
+def with_token(url: str, token: str | None) -> str:
+    """Append the access token to a share link (no-op when no token is required)."""
+    return url if not token else f"{url.rstrip('/')}/?token={token}"
+
+
 def _outbound_ip() -> str | None:
     # A UDP "connect" sends nothing; it only reveals which interface routes outward.
     try:

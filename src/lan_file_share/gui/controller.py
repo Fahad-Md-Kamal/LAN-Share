@@ -7,11 +7,14 @@ from the thread that owns them.
 
 from __future__ import annotations
 
+import threading
+
 from PySide6.QtCore import QObject, Signal
 
 from ..core import (
     Event,
     FileReceived,
+    NgrokTunnel,
     RequestServed,
     SessionStats,
     ShareConfig,
@@ -31,7 +34,8 @@ class ShareController(QObject):
         super().__init__()
         # pkexec shows a graphical password prompt, so no terminal is needed.
         firewall = UfwFirewall(elevate="pkexec") if UfwFirewall.available() else None
-        self._server = server or ShareServer(firewall=firewall)
+        tunnel = NgrokTunnel() if NgrokTunnel.available() else None
+        self._server = server or ShareServer(firewall=firewall, tunnel=tunnel)
         self.stats = SessionStats()
         self._server.bus.subscribe(self._incoming.emit)
         self._incoming.connect(self._dispatch)
@@ -43,6 +47,27 @@ class ShareController(QObject):
     @property
     def config(self) -> ShareConfig | None:
         return self._server.config
+
+    @property
+    def remote_available(self) -> bool:
+        return self._server.tunnel_available
+
+    @property
+    def public_url(self) -> str | None:
+        return self._server.public_url
+
+    @property
+    def access_token(self) -> str | None:
+        return self._server.access_token
+
+    def set_remote(self, enabled: bool) -> None:
+        """Turn internet access on or off without blocking the UI.
+
+        Starting ngrok can take seconds, so it runs on a worker thread; the result
+        arrives as TunnelStatus events like any other activity.
+        """
+        action = self._server.start_tunnel if enabled else self._server.stop_tunnel
+        threading.Thread(target=action, name="lan-share-tunnel", daemon=True).start()
 
     def start(self, config: ShareConfig) -> None:
         """Raises ShareError subclasses on failure; the caller shows them."""

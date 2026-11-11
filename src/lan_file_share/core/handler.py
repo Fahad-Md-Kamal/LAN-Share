@@ -6,9 +6,11 @@ import email.message
 import os
 import urllib.parse
 from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
 from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 
+from .access import AccessGate
 from .config import ShareConfig
 from .events import EventBus, FileReceived, RequestServed, UploadRejected
 from .multipart import MultipartError, MultipartParser, PartHeaders
@@ -27,8 +29,11 @@ def boundary_from_content_type(value: str) -> str | None:
     return message.get_boundary()
 
 
-def make_handler(config: ShareConfig, bus: EventBus) -> type[SimpleHTTPRequestHandler]:
-    """Build a request-handler class bound to one session's config and event bus."""
+def make_handler(
+    config: ShareConfig, bus: EventBus, gate: AccessGate | None = None
+) -> type[SimpleHTTPRequestHandler]:
+    """Build a request-handler class bound to one session's config, event bus and access gate."""
+    gate = gate or AccessGate()
 
     class ShareRequestHandler(SimpleHTTPRequestHandler):
         server_version = "LANShare/1.0"
@@ -48,10 +53,59 @@ def make_handler(config: ShareConfig, bus: EventBus) -> type[SimpleHTTPRequestHa
                 status = int(code)
             except (TypeError, ValueError):
                 return
-            bus.publish(RequestServed(self.client_address[0], self.command or "", self.path, status))
+            bus.publish(RequestServed(self._client_ip(), self.command or "", self.path, status))
+
+        def _client_ip(self) -> str:
+            peer = self.client_address[0]
+            headers = getattr(self, "headers", None)
+            # A tunnel agent connects from this machine; trust its forwarded address only then.
+            if headers is not None and peer in ("127.0.0.1", "::1"):
+                forwarded = headers.get("X-Forwarded-For")
+                if forwarded:
+                    return forwarded.split(",")[0].strip()
+            return peer
 
         def _url_path(self) -> str:
             return urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+
+        # ---- access control ----
+        def _authorized(self) -> bool:
+            """True if the request may proceed. Otherwise a response was already sent."""
+            if not gate.active:
+                return True
+
+            split = urllib.parse.urlsplit(self.path)
+            query = urllib.parse.parse_qsl(split.query, keep_blank_values=True)
+            supplied = next((value for key, value in query if key == AccessGate.QUERY), None)
+            if gate.matches(supplied):
+                # First visit from the QR link: remember the code in a cookie, then drop it from the URL.
+                rest = urllib.parse.urlencode([(k, v) for k, v in query if k != AccessGate.QUERY])
+                location = "/" + split.path.lstrip("/") + (f"?{rest}" if rest else "")
+                self.send_response(HTTPStatus.SEE_OTHER)
+                self.send_header("Set-Cookie", f"{AccessGate.COOKIE}={supplied}; Path=/; HttpOnly; SameSite=Lax")
+                self.send_header("Location", location)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+
+            try:
+                cookie = SimpleCookie(self.headers.get("Cookie", ""))
+            except CookieError:
+                cookie = SimpleCookie()
+            morsel = cookie.get(AccessGate.COOKIE)
+            if morsel is not None and gate.matches(morsel.value):
+                return True
+
+            self.send_error(HTTPStatus.UNAUTHORIZED, "Access code required: open the link or QR code from LAN Share")
+            return False
+
+        def do_GET(self) -> None:
+            if self._authorized():
+                super().do_GET()
+
+        def do_HEAD(self) -> None:
+            if self._authorized():
+                super().do_HEAD()
 
         # ---- downloads / listings ----
         def list_directory(self, path):
@@ -73,10 +127,12 @@ def make_handler(config: ShareConfig, bus: EventBus) -> type[SimpleHTTPRequestHa
 
         # ---- uploads ----
         def _reject(self, status: HTTPStatus, reason: str) -> None:
-            bus.publish(UploadRejected(self.client_address[0], reason))
+            bus.publish(UploadRejected(self._client_ip(), reason))
             self.send_error(status, reason)
 
         def do_POST(self) -> None:
+            if not self._authorized():
+                return
             if not config.allow_upload:
                 return self._reject(HTTPStatus.FORBIDDEN, "Uploads are disabled")
 
@@ -97,7 +153,7 @@ def make_handler(config: ShareConfig, bus: EventBus) -> type[SimpleHTTPRequestHa
             if target is None or not target.is_dir():
                 return self._reject(HTTPStatus.NOT_FOUND, "Upload target not found")
 
-            client = self.client_address[0]
+            client = self._client_ip()
             saved = 0
 
             def on_saved(path: Path, size: int) -> None:

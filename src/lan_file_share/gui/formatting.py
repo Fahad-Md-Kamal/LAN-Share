@@ -9,6 +9,7 @@ from ..core import (
     RequestServed,
     ServerStarted,
     ServerStopped,
+    TunnelStatus,
     UploadRejected,
 )
 from ..core.units import human_size
@@ -32,6 +33,14 @@ def describe(event: Event) -> ActivityEntry | None:
             return "received", f"File received: {path.name} ({human_size(size)})"
         case UploadRejected(client=client, reason=reason):
             return "error", f"{client}  upload rejected: {reason}"
+        case TunnelStatus(kind="starting"):
+            return "info", "Internet: starting ngrok…"
+        case TunnelStatus(kind="started", url=url):
+            return "info", f"Internet: public link is live ({url}). Access code required."
+        case TunnelStatus(kind="stopped"):
+            return "info", "Internet: ngrok stopped. Local sharing continues."
+        case TunnelStatus(kind="failed", detail=detail):
+            return "error", f"Internet: {detail}"
         case FirewallStatus(kind="opened", port=port):
             return "info", f"Firewall: opened port {port} (closes when you stop)"
         case FirewallStatus(kind="closed", port=port):

@@ -4,11 +4,13 @@ import sys
 import threading
 from http.server import ThreadingHTTPServer
 
+from .access import AccessGate
 from .config import ShareConfig
 from .errors import ServerStartError
-from .events import EventBus, FirewallStatus, ServerStarted, ServerStopped
+from .events import EventBus, FirewallStatus, ServerStarted, ServerStopped, TunnelStatus
 from .firewall import Firewall, FirewallError
 from .handler import make_handler
+from .tunnel import Tunnel, TunnelError
 
 
 class _HTTPServer(ThreadingHTTPServer):
@@ -25,9 +27,18 @@ class _HTTPServer(ThreadingHTTPServer):
 class ShareServer:
     """Owns the HTTP server and its thread. Reports activity through `bus`."""
 
-    def __init__(self, bus: EventBus | None = None, firewall: Firewall | None = None) -> None:
+    def __init__(
+        self,
+        bus: EventBus | None = None,
+        firewall: Firewall | None = None,
+        tunnel: Tunnel | None = None,
+    ) -> None:
         self.bus = bus or EventBus()
+        self.gate = AccessGate()
         self._firewall = firewall
+        self._tunnel = tunnel
+        self._tunnel_lock = threading.Lock()
+        self._public_url: str | None = None
         self._opened_port: int | None = None  # set only if *we* added the firewall rule
         self._httpd: _HTTPServer | None = None
         self._thread: threading.Thread | None = None
@@ -42,6 +53,20 @@ class ShareServer:
         return self._config
 
     @property
+    def tunnel_available(self) -> bool:
+        return self._tunnel is not None
+
+    @property
+    def public_url(self) -> str | None:
+        """The internet-facing base URL while the tunnel is up, else None."""
+        return self._public_url
+
+    @property
+    def access_token(self) -> str | None:
+        """The code every request must carry while internet access is on, else None."""
+        return self.gate.token
+
+    @property
     def port(self) -> int | None:
         """The bound port (differs from the config when it asked for port 0)."""
         return self._httpd.server_address[1] if self._httpd else None
@@ -50,7 +75,7 @@ class ShareServer:
         if self.running:
             raise ServerStartError("Server is already running")
         try:
-            httpd = _HTTPServer((config.host, config.port), make_handler(config, self.bus))
+            httpd = _HTTPServer((config.host, config.port), make_handler(config, self.bus, self.gate))
         except OSError as e:
             raise ServerStartError(f"Cannot listen on port {config.port}: {e.strerror or e}") from e
 
@@ -66,6 +91,7 @@ class ShareServer:
     def stop(self) -> None:
         if self._httpd is None:
             return
+        self.stop_tunnel()  # cut off internet access before anything else
         httpd, thread = self._httpd, self._thread
         self._httpd = self._thread = self._config = None
         httpd.shutdown()
@@ -74,6 +100,39 @@ class ShareServer:
             thread.join(timeout=2)
         self._close_firewall()
         self.bus.publish(ServerStopped())
+
+    def start_tunnel(self) -> None:
+        """Expose the running share to the internet. Blocks until ngrok is up (or fails);
+        the outcome is reported as TunnelStatus events, so call it off the UI thread."""
+        with self._tunnel_lock:
+            if self._public_url is not None:
+                return
+            port = self.port
+            if self._tunnel is None or port is None:
+                reason = "ngrok is not installed" if self._tunnel is None else "start sharing first"
+                self.bus.publish(TunnelStatus("failed", detail=reason))
+                return
+            self.bus.publish(TunnelStatus("starting"))
+            # Require the access code *before* the public URL exists, so there is no open window.
+            self.gate.require()
+            try:
+                url = self._tunnel.start(port)
+            except TunnelError as e:
+                self.gate.clear()
+                self.bus.publish(TunnelStatus("failed", detail=str(e)))
+                return
+            self._public_url = url
+            self.bus.publish(TunnelStatus("started", url=url))
+
+    def stop_tunnel(self) -> None:
+        with self._tunnel_lock:
+            if self._public_url is None:
+                return
+            self._public_url = None
+            if self._tunnel is not None:
+                self._tunnel.stop()
+            self.gate.clear()
+            self.bus.publish(TunnelStatus("stopped"))
 
     def _open_firewall(self, port: int) -> None:
         """A firewall problem never stops sharing; it is reported and the user can fix it."""
