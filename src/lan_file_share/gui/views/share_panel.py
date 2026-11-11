@@ -33,7 +33,7 @@ _REMOTE_HINTS: dict[str, str] = {
     "idle": "Start sharing to enable internet access.",
     "off": "Local WiFi only. Phone and PC must be on the same network.",
     "starting": "Starting ngrok…",
-    "on": "Public link is live. Only people with the access code can open it.",
+    "on": "Public link is live. Visitors need the QR code and your password.",
 }
 
 
@@ -200,7 +200,7 @@ class SharePanel(QFrame):
             self._url_label.setText("—")
             self._qr.set_pixmap(None)
             return
-        # Show a clean address; the access code stays in the QR code and the copied link.
+        # Show a clean address; the one-time invite stays in the QR code and the copied link.
         parts = urlsplit(url)
         self._url_label.setText(f"{parts.scheme}://{parts.netloc}")
         fresh = animate or not self._qr.has_pixmap()

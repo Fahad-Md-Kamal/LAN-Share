@@ -5,9 +5,9 @@ import threading
 from http.server import ThreadingHTTPServer
 
 from .access import AccessGate
-from .config import ShareConfig
+from .config import ShareConfig, validate_password
 from .errors import ServerStartError
-from .events import EventBus, FirewallStatus, ServerStarted, ServerStopped, TunnelStatus
+from .events import EventBus, FirewallStatus, PasswordChanged, ServerStarted, ServerStopped, TunnelStatus
 from .firewall import Firewall, FirewallError
 from .handler import make_handler
 from .tunnel import Tunnel, TunnelError
@@ -62,9 +62,20 @@ class ShareServer:
         return self._public_url
 
     @property
-    def access_token(self) -> str | None:
-        """The code every request must carry while internet access is on, else None."""
-        return self.gate.token
+    def invite_token(self) -> str | None:
+        """The current single-use invite (the code inside the QR link), or None without a password."""
+        return self.gate.invite
+
+    @property
+    def password_protected(self) -> bool:
+        return self.gate.active
+
+    def set_password(self, password: str) -> None:
+        """Change the password while running. Logs every device out and issues a new invite.
+        Raises ConfigError if the password is too short."""
+        validate_password(password)
+        self.gate.set_password(password)
+        self.bus.publish(PasswordChanged())
 
     @property
     def port(self) -> int | None:
@@ -79,6 +90,8 @@ class ShareServer:
         except OSError as e:
             raise ServerStartError(f"Cannot listen on port {config.port}: {e.strerror or e}") from e
 
+        if config.password is not None:
+            self.gate.set_password(config.password)
         self._httpd, self._config = httpd, config
         self._thread = threading.Thread(
             target=httpd.serve_forever, kwargs={"poll_interval": 0.1}, name="lan-share-http", daemon=True
@@ -99,6 +112,7 @@ class ShareServer:
         if thread is not None:
             thread.join(timeout=2)
         self._close_firewall()
+        self.gate.clear()
         self.bus.publish(ServerStopped())
 
     def start_tunnel(self) -> None:
@@ -112,13 +126,14 @@ class ShareServer:
                 reason = "ngrok is not installed" if self._tunnel is None else "start sharing first"
                 self.bus.publish(TunnelStatus("failed", detail=reason))
                 return
+            if not self.gate.active:
+                # Never put an unprotected folder on the internet.
+                self.bus.publish(TunnelStatus("failed", detail="set a password before sharing over the internet"))
+                return
             self.bus.publish(TunnelStatus("starting"))
-            # Require the access code *before* the public URL exists, so there is no open window.
-            self.gate.require()
             try:
                 url = self._tunnel.start(port)
             except TunnelError as e:
-                self.gate.clear()
                 self.bus.publish(TunnelStatus("failed", detail=str(e)))
                 return
             self._public_url = url
@@ -131,7 +146,6 @@ class ShareServer:
             self._public_url = None
             if self._tunnel is not None:
                 self._tunnel.stop()
-            self.gate.clear()
             self.bus.publish(TunnelStatus("stopped"))
 
     def _open_firewall(self, port: int) -> None:

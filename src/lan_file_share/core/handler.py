@@ -12,13 +12,15 @@ from pathlib import Path
 
 from .access import AccessGate
 from .config import ShareConfig
-from .events import EventBus, FileReceived, RequestServed, UploadRejected
+from .events import DeviceConnected, EventBus, FileReceived, LoginFailed, RequestServed, UploadRejected
 from .multipart import MultipartError, MultipartParser, PartHeaders
 from .paths import resolve_within, sanitize_filename
 from .uploads import UploadSink
-from .web.templates import ListingEntry, render_listing
+from .web.templates import ListingEntry, render_listing, render_login
 
 _CHUNK = 64 * 1024
+_MAX_LOGIN_BODY = 8 * 1024
+LOGIN_PATH = "/__login"
 
 
 def boundary_from_content_type(value: str) -> str | None:
@@ -69,35 +71,75 @@ def make_handler(
             return urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
 
         # ---- access control ----
-        def _authorized(self) -> bool:
-            """True if the request may proceed. Otherwise a response was already sent."""
-            if not gate.active:
-                return True
-
-            split = urllib.parse.urlsplit(self.path)
-            query = urllib.parse.parse_qsl(split.query, keep_blank_values=True)
-            supplied = next((value for key, value in query if key == AccessGate.QUERY), None)
-            if gate.matches(supplied):
-                # First visit from the QR link: remember the code in a cookie, then drop it from the URL.
-                rest = urllib.parse.urlencode([(k, v) for k, v in query if k != AccessGate.QUERY])
-                location = "/" + split.path.lstrip("/") + (f"?{rest}" if rest else "")
-                self.send_response(HTTPStatus.SEE_OTHER)
-                self.send_header("Set-Cookie", f"{AccessGate.COOKIE}={supplied}; Path=/; HttpOnly; SameSite=Lax")
-                self.send_header("Location", location)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
-                return False
-
+        def _session_cookie(self) -> str | None:
             try:
                 cookie = SimpleCookie(self.headers.get("Cookie", ""))
             except CookieError:
-                cookie = SimpleCookie()
+                return None
             morsel = cookie.get(AccessGate.COOKIE)
-            if morsel is not None and gate.matches(morsel.value):
+            return morsel.value if morsel is not None else None
+
+        def _authorized(self) -> bool:
+            """True if the request may proceed. Otherwise a response was already sent."""
+            if not gate.active or gate.session_valid(self._session_cookie()):
                 return True
 
-            self.send_error(HTTPStatus.UNAUTHORIZED, "Access code required: open the link or QR code from LAN Share")
+            query = urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)
+            invite = next((value for key, value in query if key == AccessGate.QUERY), None)
+            if invite is not None and gate.invite_valid(invite):
+                self._send_html(HTTPStatus.OK, render_login(invite))  # scanned the QR: ask for the password
+            else:
+                self.send_error(HTTPStatus.UNAUTHORIZED, "Scan the QR code shown in LAN Share to connect")
             return False
+
+        def _send_html(self, status: HTTPStatus, body: bytes, headers: dict[str, str] | None = None) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _login(self) -> None:
+            """POST /__login: invite + password in, session cookie out."""
+            client = self._client_ip()
+            try:
+                length = int(self.headers.get("Content-Length", ""))
+            except ValueError:
+                length = -1
+            if not 0 <= length <= _MAX_LOGIN_BODY:
+                return self.send_error(HTTPStatus.BAD_REQUEST, "Invalid login request")
+            form = urllib.parse.parse_qs(self.rfile.read(length).decode("utf-8", "replace"))
+            invite = (form.get("invite") or [""])[0]
+            password = (form.get("password") or [""])[0]
+
+            if gate.lockout_remaining(client):
+                wait = gate.lockout_remaining(client)
+                bus.publish(LoginFailed(client, "locked out"))
+                return self._send_html(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    render_login(invite, f"Too many wrong attempts. Try again in {wait} seconds."),
+                )
+
+            session, result = gate.login(client, invite, password)
+            if session is None:
+                bus.publish(LoginFailed(client, result.replace("_", " ")))
+                if result == "bad_password":
+                    return self._send_html(HTTPStatus.UNAUTHORIZED, render_login(invite, "Wrong password."))
+                if result == "locked":
+                    return self._send_html(
+                        HTTPStatus.TOO_MANY_REQUESTS, render_login(invite, "Too many wrong attempts. Try later.")
+                    )
+                return self.send_error(HTTPStatus.UNAUTHORIZED, "This QR code has already been used or has expired")
+
+            bus.publish(DeviceConnected(client))
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Set-Cookie", f"{AccessGate.COOKIE}={session}; Path=/; HttpOnly; SameSite=Lax")
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def do_GET(self) -> None:
             if self._authorized():
@@ -131,6 +173,8 @@ def make_handler(
             self.send_error(status, reason)
 
         def do_POST(self) -> None:
+            if gate.active and self._url_path() == LOGIN_PATH:
+                return self._login()
             if not self._authorized():
                 return
             if not config.allow_upload:

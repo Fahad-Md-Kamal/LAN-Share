@@ -14,6 +14,7 @@ RED = "#ff5c7a"
 def stylesheet() -> str:
     return f"""
 * {{ font-family: 'Inter', 'Segoe UI', 'Ubuntu', sans-serif; color: {TEXT}; }}
+QDialog {{ background: {BG}; }}
 QFrame#card {{
     background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 rgba(28,33,64,235), stop:1 rgba(20,24,48,235));
     border: 1px solid {BORDER}; border-radius: 22px;

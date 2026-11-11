@@ -28,9 +28,9 @@ def build_url(ip: str, port: int) -> str:
     return f"http://{ip}:{port}/"
 
 
-def with_token(url: str, token: str | None) -> str:
-    """Append the access token to a share link (no-op when no token is required)."""
-    return url if not token else f"{url.rstrip('/')}/?token={token}"
+def with_invite(url: str, invite: str | None) -> str:
+    """Append the single-use invite to a share link (no-op when there is no password)."""
+    return url if not invite else f"{url.rstrip('/')}/?invite={invite}"
 
 
 def _outbound_ip() -> str | None:

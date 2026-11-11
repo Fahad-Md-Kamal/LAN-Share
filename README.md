@@ -14,7 +14,8 @@ LAN Share runs a small web server on your computer. Your phone opens it in its n
   - Existing files are never overwritten (`photo (1).jpg`).
   - A partial transfer never leaves a truncated file behind.
   - Filenames are sanitized and paths can't escape the shared folder.
-- **Optional internet access.** A switch in the app (or `--ngrok`) shares the folder through an ngrok tunnel, protected by a secret access code, and turns it off again with one click.
+- **Password and one-time QR codes.** The app asks for a password at launch. A phone must scan the QR code *and* enter the password. Each QR code works for one device, then a new one appears.
+- **Optional internet access.** A switch in the app (or `--ngrok`) shares the folder through an ngrok tunnel. It always requires the password, and turns off again with one click.
 - **Optional firewall help (Ubuntu/ufw).** Open the port while sharing and close it again when you stop, so it isn't left exposed.
 - **Picks the right network address.** It prefers your WiFi interface and skips Docker bridge addresses.
 - **Live activity.** The app shows connected devices, requests, received files and a running log.
@@ -42,12 +43,15 @@ pip install .
 uv run lan-share-gui
 ```
 
-1. Choose a folder (use **Browse** or drag a folder onto the window).
-2. Pick your WiFi address under **Network** if more than one is listed.
-3. Optionally turn on **Allow phone to upload files**.
-4. Click **Start sharing** and scan the QR code with your phone.
+1. Set a password when the app asks for it (every launch; it is never saved).
+2. Choose a folder (use **Browse** or drag a folder onto the window).
+3. Pick your WiFi address under **Network** if more than one is listed.
+4. Optionally turn on **Allow phone to upload files**.
+5. Click **Start sharing**, scan the QR code with your phone and enter the password.
 
-The app remembers your last folder, port and upload setting.
+Use **Change password** at any time. While sharing, it logs out every connected phone and replaces the QR code.
+
+The app remembers your last folder, port and upload setting, but not the password.
 
 ### Command line
 
@@ -57,10 +61,13 @@ uv run lan-share ~/Downloads           # share a specific folder
 uv run lan-share ~/Downloads --upload  # also let the phone upload into it
 uv run lan-share --port 9000 --max-upload-mb 500
 uv run lan-share --open-firewall       # open the port in ufw for this session only
-uv run lan-share --ngrok               # also share over the internet (needs ngrok)
+uv run lan-share --password            # ask for a password; phones scan a one-time QR code
+uv run lan-share --ngrok               # also share over the internet (needs ngrok; always asks for a password)
 ```
 
-It prints the URLs and a QR code in the terminal. Press `Ctrl+C` to stop.
+It prints the URLs and a QR code in the terminal. With `--password`, a new QR code is printed each time a device connects. Press `Ctrl+C` to stop.
+
+Without `--password`, the CLI shares openly on your network, as before.
 
 ## Troubleshooting
 
@@ -82,9 +89,9 @@ By default LAN Share is local-only. To reach it from outside your WiFi:
 
 How it stays safe:
 
-- While the tunnel is on, **every request needs a secret access code**. It's inside the QR code and copied link, so scanning is still one step. Anyone without it gets a 401.
-- The code is generated fresh each time you turn internet access on and is discarded when you turn it off.
-- The code is required before the public link exists, so there is no unprotected moment. This also applies to devices on your WiFi: they need the new QR code while the tunnel is on.
+- **A password is required.** Internet access refuses to start without one, so the folder is never exposed unprotected.
+- Visitors need the one-time QR code *and* the password. A used QR code is dead; a new one is shown after every connection.
+- Wrong guesses are limited: after 5 failures a device is locked out for 60 seconds.
 - Turning it on asks for confirmation first, and warns you if uploads are enabled.
 - Stopping sharing or quitting the app also shuts the tunnel down.
 
@@ -92,7 +99,7 @@ What to expect:
 
 - Files travel through ngrok's servers over your internet upload speed, so transfers are much slower than on the LAN. Don't use it for sensitive files.
 - The free ngrok plan may show a warning page on first visit and has bandwidth limits.
-- The access code is a secret link. Don't post the link or QR code anywhere public.
+- Don't post the QR code or link publicly. The password still protects the folder, but treat both as secrets.
 
 ### Letting LAN Share manage the firewall (ufw)
 
@@ -109,11 +116,13 @@ Only ufw is supported for now. Firewalls such as firewalld or nftables can be ad
 
 ## Security
 
-LAN Share is built for trusted local networks.
+LAN Share is built for trusted networks.
 
-- There is **no authentication**: anyone on your network who has the address can browse the shared folder, and upload if you enabled it.
-- Traffic is plain HTTP, not encrypted.
-- Share only the folder you intend to, stop sharing when you're done, and avoid public WiFi.
+- **Password protection.** With a password set (always in the app), the folder, downloads and uploads are refused until a phone has scanned a valid QR code and entered the password. The server keeps only a salted hash of the password, in memory.
+- **One-time QR codes.** Logging in uses up the QR code and issues a new one. Changing the password logs every device out.
+- **Plain HTTP on the local network.** The password and session cookie travel unencrypted over your WiFi, so someone sniffing it could capture them. The internet tunnel uses HTTPS. Avoid public WiFi.
+- Without a password (CLI without `--password`) anyone on your network with the address can browse the folder.
+- Share only the folder you intend to, and stop sharing when you're done.
 - Uploads are off by default.
 
 ## Project layout
@@ -129,7 +138,7 @@ src/lan_file_share/
     paths.py       Path-traversal and filename safety
     firewall.py    Optional ufw integration: open the port, then close it
     tunnel.py      Optional ngrok tunnel for internet access
-    access.py      Access-code gate used while the tunnel is on
+    access.py      Password, one-time invite (QR) codes and login sessions
     events.py      Domain events and a thread-safe EventBus
     stats.py       Session counters built from events
     network.py     LAN address discovery

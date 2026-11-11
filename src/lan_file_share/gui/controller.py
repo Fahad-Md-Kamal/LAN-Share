@@ -57,8 +57,12 @@ class ShareController(QObject):
         return self._server.public_url
 
     @property
-    def access_token(self) -> str | None:
-        return self._server.access_token
+    def invite_token(self) -> str | None:
+        return self._server.invite_token
+
+    def set_password(self, password: str) -> None:
+        """Change the password of the running share. Raises ConfigError if it is too short."""
+        self._server.set_password(password)
 
     def set_remote(self, enabled: bool) -> None:
         """Turn internet access on or off without blocking the UI.

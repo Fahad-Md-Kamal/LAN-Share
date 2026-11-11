@@ -63,6 +63,33 @@ form.addEventListener('submit', (e) => {
 """
 
 
+_LOGIN_CSS = """
+.login { margin-top: 12vh; padding: 24px; background: #161a30; border: 1px solid #252a4a; border-radius: 16px; }
+.login p { color: #8c93bd; margin: 0 0 16px; }
+input[type=password] { width: 100%; padding: 14px; margin-bottom: 12px; border-radius: 12px; font: inherit;
+                       color: inherit; background: #0e1020; border: 1px solid #252a4a; }
+.error { color: #ff7a8a; margin: 0 0 12px; }
+"""
+
+
+def render_login(invite: str, error: str = "") -> bytes:
+    """Password page shown after scanning the QR code. The invite rides along as a hidden field."""
+    message = f'<p class="error">{html.escape(error)}</p>' if error else ""
+    page = (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>LAN Share</title><style>{_CSS}{_LOGIN_CSS}</style></head><body><main>"
+        '<form class="login" method="POST" action="/__login">'
+        "<h1>🔒 LAN Share</h1><p>Enter the password for this share.</p>"
+        f"{message}"
+        f'<input type="hidden" name="invite" value="{html.escape(invite)}">'
+        '<input type="password" name="password" autocomplete="current-password" autofocus required>'
+        '<button type="submit">Unlock</button>'
+        "</form></main></body></html>"
+    )
+    return page.encode("utf-8")
+
+
 def render_listing(display_path: str, entries: Iterable[ListingEntry], allow_upload: bool) -> bytes:
     rows = []
     if display_path != "/":

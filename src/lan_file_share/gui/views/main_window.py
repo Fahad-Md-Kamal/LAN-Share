@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColor, QPainter, QRadialGradient
-from PySide6.QtWidgets import QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
 
-from ...core import Event, ShareError, TunnelStatus, UfwFirewall
-from ...core.network import build_url, discover_ips, with_token
+from ...core import DeviceConnected, Event, PasswordChanged, ShareError, TunnelStatus, UfwFirewall
+from ...core.network import build_url, discover_ips, with_invite
 from .. import theme
 from ..controller import ShareController
 from ..formatting import describe
@@ -15,14 +16,21 @@ from ..settings import AppSettings
 from ..widgets.branding import GradientText, Logo
 from ..widgets.helpers import make_label
 from .controls_panel import ControlsPanel
+from .password_dialog import PasswordDialog
 from .share_panel import SharePanel
 
 
 class MainWindow(QWidget):
     """Composes the panels and wires them to the controller. Contains no sharing logic."""
 
-    def __init__(self, controller: ShareController | None = None, settings: AppSettings | None = None):
+    def __init__(
+        self,
+        password: str,
+        controller: ShareController | None = None,
+        settings: AppSettings | None = None,
+    ):
         super().__init__()
+        self._password = password  # kept in memory only, never saved
         self.setWindowTitle("LAN Share")
         self.resize(1060, 760)
         self.setMinimumSize(940, 700)
@@ -47,6 +55,7 @@ class MainWindow(QWidget):
         self._share.set_remote_state(self._remote_state())
         self._controls.toggle_requested.connect(self._toggle)
         self._controls.network_changed.connect(self._refresh_link)
+        self._controls.password_requested.connect(self._change_password)
         self._share.remote_toggled.connect(self._on_remote_toggled)
         self._controller.event.connect(self._on_event)
         self._controller.state_changed.connect(self._on_state_changed)
@@ -72,11 +81,29 @@ class MainWindow(QWidget):
             self._controller.stop()
             return
         try:
-            self._controller.start(self._controls.build_config())
+            config = dataclasses.replace(self._controls.build_config(), password=self._password)
+            self._controller.start(config)
         except ShareError as e:
             self._share.add_activity("error", str(e))
             return
         self._settings.save(self._controls.preferences())
+
+    def _change_password(self) -> None:
+        running = self._controller.running
+        intro = (
+            "Choose a new password. Every connected phone is logged out and the QR code changes."
+            if running
+            else "Choose the password phones must enter after scanning the QR code."
+        )
+        dialog = PasswordDialog(self, "Change password", intro, "Save password")
+        if dialog.exec() != QDialog.Accepted:
+            return
+        self._password = dialog.password()
+        if running:
+            try:
+                self._controller.set_password(self._password)
+            except ShareError as e:
+                self._share.add_activity("error", str(e))
 
     def _on_state_changed(self, running: bool) -> None:
         self._controls.set_running(running)
@@ -102,8 +129,8 @@ class MainWindow(QWidget):
         config = self._controller.config
         text = (
             "This makes the shared folder reachable from the internet through ngrok.\n\n"
-            "Only people who have the link with its access code can open it, and the code "
-            "changes every time you turn this on. Local devices will need the new QR code too."
+            "Visitors need the one-time QR code and your password. Each QR code works for one "
+            "device only, and a new one appears after every connection."
         )
         if config is not None and config.allow_upload:
             text += "\n\nUploads are enabled, so they could also write files into this folder."
@@ -121,10 +148,10 @@ class MainWindow(QWidget):
         if not (self._controller.running and config is not None):
             self._share.set_live(None, None)
             return
-        token = self._controller.access_token
+        invite = self._controller.invite_token
         public = self._controller.public_url
-        local = with_token(build_url(self._controls.selected_ip(), config.port), token)
-        self._share.set_live(local, with_token(public, token) if public else None)
+        local = with_invite(build_url(self._controls.selected_ip(), config.port), invite)
+        self._share.set_live(local, with_invite(public, invite) if public else None)
 
     def _on_tunnel_status(self, event: TunnelStatus) -> None:
         if event.kind == "starting":
@@ -136,6 +163,8 @@ class MainWindow(QWidget):
     def _on_event(self, event: Event) -> None:
         if isinstance(event, TunnelStatus):
             self._on_tunnel_status(event)
+        elif isinstance(event, (DeviceConnected, PasswordChanged)):
+            self._refresh_link()  # the QR code was used up or the password changed: show the new one
         entry = describe(event)
         if entry is not None:
             self._share.add_activity(*entry)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import getpass
 import signal
 import threading
 
@@ -11,9 +12,11 @@ import qrcode
 from .. import __version__
 from ..core import (
     ConfigError,
+    DeviceConnected,
     Event,
     FileReceived,
     FirewallStatus,
+    LoginFailed,
     NgrokTunnel,
     ServerStartError,
     ShareConfig,
@@ -23,7 +26,7 @@ from ..core import (
     UploadRejected,
 )
 from ..core.config import DEFAULT_PORT
-from ..core.network import build_url, discover_ips, with_token
+from ..core.network import build_url, discover_ips, with_invite
 from ..core.units import human_size
 
 
@@ -44,7 +47,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--ngrok",
         action="store_true",
-        help="also share over the internet through ngrok; links then require a secret access code",
+        help="also share over the internet through ngrok; requires a password",
+    )
+    parser.add_argument(
+        "--password",
+        nargs="?",
+        const="",
+        metavar="PASSWORD",
+        help="require a password; phones must scan a one-time QR code and enter it (omit the value to be prompted)",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -56,6 +66,8 @@ def _print_event(event: Event) -> None:
             print(f"  received: {path} ({human_size(size)})")
         case UploadRejected(reason=reason):
             print(f"  upload rejected: {reason}")
+        case LoginFailed(client=client, reason=reason):
+            print(f"  login failed from {client}: {reason}")
         case TunnelStatus(kind="starting"):
             print("  internet: starting ngrok…")
         case TunnelStatus(kind="failed", detail=detail):
@@ -70,8 +82,47 @@ def _print_event(event: Event) -> None:
             print(f"  {messages[kind]}")
 
 
+def _ask_password() -> str | None:
+    """Prompt twice (nothing is echoed). Returns None if the entries differ."""
+    first = getpass.getpass("Password for this share: ")
+    if getpass.getpass("Confirm password: ") != first:
+        print("error: the passwords don't match")
+        return None
+    return first
+
+
+def _show_links(server: ShareServer, config: ShareConfig) -> None:
+    """Print the current links and QR code. With a password the invite changes after every
+    connection, so this runs again each time a device logs in."""
+    invite = server.invite_token  # None unless a password is set
+    urls = [with_invite(build_url(ip, config.port), invite) for ip in discover_ips()]
+    public = with_invite(server.public_url, invite) if server.public_url else None
+
+    print("Open on your phone (same WiFi):")
+    for url in urls:
+        print(f"  {url}")
+    if public:
+        print("Open from anywhere (internet):")
+        print(f"  {public}")
+
+    qr_url = public or urls[0]
+    print(f"\nScan to open {qr_url}\n")
+    qr = qrcode.QRCode(border=1)
+    qr.add_data(qr_url)
+    qr.make()
+    qr.print_ascii(invert=True)
+    if invite:
+        print("\nThis QR code works once. A new one is shown after each device connects.")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    password = args.password
+    if password == "" or (args.ngrok and password is None):
+        password = _ask_password()  # --ngrok never runs without a password
+        if password is None:
+            return 2
 
     try:
         config = ShareConfig(
@@ -80,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
             allow_upload=args.upload,
             open_firewall=args.open_firewall,
             max_upload_bytes=args.max_upload_mb * 1024 * 1024 if args.max_upload_mb else None,
+            password=password,
         )
     except ConfigError as e:
         print(f"error: {e}")
@@ -104,25 +156,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.ngrok:
         server.start_tunnel()  # blocks until ngrok is up; a failure is printed and we stay local-only
 
-    token = server.access_token  # None unless the tunnel came up
-    urls = [with_token(build_url(ip, config.port), token) for ip in discover_ips()]
-    public = with_token(server.public_url, token) if server.public_url else None
-
     print(f"Sharing: {config.root}")
     print(f"Mode:    {'download + upload' if config.allow_upload else 'download only'}")
-    print("Open on your phone (same WiFi):")
-    for url in urls:
-        print(f"  {url}")
-    if public:
-        print("Open from anywhere (internet, access code included):")
-        print(f"  {public}")
+    print(f"Access:  {'password + one-time QR code' if server.password_protected else 'open to anyone on your network'}")
+    _show_links(server, config)
 
-    qr_url = public or urls[0]
-    print(f"\nScan to open {qr_url}\n")
-    qr = qrcode.QRCode(border=1)
-    qr.add_data(qr_url)
-    qr.make()
-    qr.print_ascii(invert=True)
+    def on_event(event: Event) -> None:
+        if isinstance(event, DeviceConnected):
+            print(f"\n  {event.client} connected.\n")
+            _show_links(server, config)
+
+    server.bus.subscribe(on_event)
 
     print("\nIf that doesn't load, your WiFi may isolate devices from each other —")
     print("connect this PC to your phone's hotspot and run it again.")

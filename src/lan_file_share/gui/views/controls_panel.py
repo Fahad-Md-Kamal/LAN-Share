@@ -28,6 +28,7 @@ class ControlsPanel(QFrame):
 
     toggle_requested = Signal()
     network_changed = Signal()
+    password_requested = Signal()
 
     def __init__(self, ips: list[str], prefs: Preferences, firewall_available: bool = False):
         super().__init__()
@@ -80,6 +81,13 @@ class ControlsPanel(QFrame):
             self._firewall.hide()
 
         layout.addStretch(1)
+
+        self._password = QPushButton("Change password")
+        self._password.setObjectName("ghost")
+        self._password.setCursor(Qt.PointingHandCursor)
+        self._password.clicked.connect(self.password_requested)
+        layout.addWidget(self._password)
+        layout.addSpacing(4)
 
         self._button = QPushButton("Start sharing")
         self._button.setObjectName("primary")

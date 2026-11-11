@@ -14,7 +14,7 @@ Let a phone reach the shared folder from outside the local WiFi, with:
 ## Done
 
 - **ngrok tunnel provider** (`core/tunnel.py`, `NgrokTunnel`).
-- **Access-code gate** (`core/access.py`). While a tunnel is on, every request needs a secret code. It is part of the QR link, is fresh each time, and is dropped when the tunnel stops.
+- **Password gate with one-time QR codes** (`core/access.py`). Every request needs a login session: scan a single-use invite, enter the password. The tunnel refuses to start without a password.
 - **App switch** "Share over the internet", a Local/Internet selector for the QR code, and the `--ngrok` CLI flag.
 - The tunnel is behind a `Tunnel` protocol, so new providers are an additive change.
 

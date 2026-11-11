@@ -63,6 +63,24 @@ class TunnelStatus:
     detail: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class DeviceConnected:
+    """A phone logged in. Its QR code is now used up and a new one is available."""
+
+    client: str
+
+
+@dataclass(frozen=True, slots=True)
+class LoginFailed:
+    client: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class PasswordChanged:
+    """The password changed: every device was logged out and the QR code is new."""
+
+
 Event = (
     ServerStarted
     | ServerStopped
@@ -71,6 +89,9 @@ Event = (
     | UploadRejected
     | FirewallStatus
     | TunnelStatus
+    | DeviceConnected
+    | LoginFailed
+    | PasswordChanged
 )
 
 

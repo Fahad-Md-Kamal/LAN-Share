@@ -3,10 +3,13 @@
 from .config import ShareConfig
 from .errors import ConfigError, ServerStartError, ShareError
 from .events import (
+    DeviceConnected,
     Event,
     EventBus,
     FileReceived,
     FirewallStatus,
+    LoginFailed,
+    PasswordChanged,
     RequestServed,
     ServerStarted,
     ServerStopped,
@@ -20,13 +23,16 @@ from .tunnel import NgrokTunnel, Tunnel, TunnelError
 
 __all__ = [
     "ConfigError",
+    "DeviceConnected",
     "Event",
     "EventBus",
     "FileReceived",
     "Firewall",
     "FirewallError",
     "FirewallStatus",
+    "LoginFailed",
     "NgrokTunnel",
+    "PasswordChanged",
     "RequestServed",
     "ServerStartError",
     "ServerStarted",

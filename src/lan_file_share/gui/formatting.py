@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from ..core import (
+    DeviceConnected,
     Event,
     FileReceived,
     FirewallStatus,
+    LoginFailed,
+    PasswordChanged,
     RequestServed,
     ServerStarted,
     ServerStopped,
@@ -33,10 +36,16 @@ def describe(event: Event) -> ActivityEntry | None:
             return "received", f"File received: {path.name} ({human_size(size)})"
         case UploadRejected(client=client, reason=reason):
             return "error", f"{client}  upload rejected: {reason}"
+        case DeviceConnected(client=client):
+            return "info", f"{client} connected. That QR code is used up; a new one is ready."
+        case LoginFailed(client=client, reason=reason):
+            return "error", f"{client}  login failed: {reason}"
+        case PasswordChanged():
+            return "info", "Password changed. All devices were logged out; scan the new QR code."
         case TunnelStatus(kind="starting"):
             return "info", "Internet: starting ngrok…"
         case TunnelStatus(kind="started", url=url):
-            return "info", f"Internet: public link is live ({url}). Access code required."
+            return "info", f"Internet: public link is live ({url}). Password required."
         case TunnelStatus(kind="stopped"):
             return "info", "Internet: ngrok stopped. Local sharing continues."
         case TunnelStatus(kind="failed", detail=detail):
