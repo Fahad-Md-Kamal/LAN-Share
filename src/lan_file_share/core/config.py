@@ -28,6 +28,8 @@ class ShareConfig:
     max_upload_bytes: int | None = None
     # None means no password protection. Never shown in repr/logs and never persisted.
     password: str | None = field(default=None, repr=False)
+    # True: phones also need the one-time QR/invite link. False: the password alone unlocks the share.
+    require_invite: bool = True
 
     def __post_init__(self) -> None:
         if self.password is not None:

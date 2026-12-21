@@ -182,3 +182,13 @@ def test_no_password_means_open_as_before(tmp_path):
         assert urllib.request.urlopen(url(server, "/hello.txt")).read() == b"hi"
     finally:
         server.stop()
+
+
+def test_password_only_mode_needs_no_invite():
+    gate = AccessGate()
+    gate.set_password("1234", require_invite=False)
+    assert gate.active and gate.invite is None
+    assert gate.login("1.1.1.1", None, "0000") == (None, "bad_password")
+    session, result = gate.login("1.1.1.1", None, "1234")
+    assert result == "ok" and gate.session_valid(session)
+    assert gate.login("2.2.2.2", "", "1234")[1] == "ok"  # nothing is consumed

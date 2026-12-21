@@ -56,18 +56,18 @@ The app remembers your last folder, port and upload setting, but not the passwor
 ### Command line
 
 ```bash
-uv run lan-share                       # share the current directory (download only)
+uv run lan-share                       # asks which folder to share, prints a URL and a random 4-digit password
 uv run lan-share ~/Downloads           # share a specific folder
 uv run lan-share ~/Downloads --upload  # also let the phone upload into it
 uv run lan-share --port 9000 --max-upload-mb 500
 uv run lan-share --open-firewall       # open the port in ufw for this session only
-uv run lan-share --password            # ask for a password; phones scan a one-time QR code
+uv run lan-share --password            # strict mode: your own password plus a one-time QR code
 uv run lan-share --ngrok               # also share over the internet (needs ngrok; always asks for a password)
 ```
 
-It prints the URLs and a QR code in the terminal. With `--password`, a new QR code is printed each time a device connects. Press `Ctrl+C` to stop.
+It asks for the folder, then prints the URL and a random 4-digit password. Open the URL on any device on the network and enter the password. No QR code and no GUI needed. Wrong guesses lock a device out for 60 seconds after 5 tries. Press `Ctrl+C` to stop.
 
-Without `--password`, the CLI shares openly on your network, as before.
+With `--password`, the CLI uses your own password and a one-time QR code per device, as the app does.
 
 ## Troubleshooting
 

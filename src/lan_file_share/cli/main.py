@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import secrets
 import signal
 import threading
+from pathlib import Path
 
 import qrcode
 
@@ -35,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="lan-share",
         description="Share a folder with your phone over WiFi — no app needed.",
     )
-    parser.add_argument("directory", nargs="?", default=".", help="folder to share (default: current directory)")
+    parser.add_argument("directory", nargs="?", help="folder to share (asked for if omitted)")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"port to listen on (default: {DEFAULT_PORT})")
     parser.add_argument("--upload", action="store_true", help="let the phone upload files into the folder")
     parser.add_argument("--max-upload-mb", type=int, metavar="MB", help="reject uploads larger than this")
@@ -54,7 +56,8 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         const="",
         metavar="PASSWORD",
-        help="require a password; phones must scan a one-time QR code and enter it (omit the value to be prompted)",
+        help="strict mode: choose your own password and require a one-time QR code as well "
+        "(omit the value to be prompted). Default: a random 4-digit PIN and a plain URL",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
@@ -80,6 +83,19 @@ def _print_event(event: Event) -> None:
                 "failed": f"firewall: {detail}",
             }
             print(f"  {messages[kind]}")
+
+
+def _ask_directory() -> str:
+    """Ask which folder to share; Enter accepts the current directory."""
+    while True:
+        try:
+            answer = input(f"Folder to share [{Path.cwd()}]: ").strip().strip("'\"")
+        except EOFError:
+            return "."
+        path = Path(answer or ".").expanduser()
+        if path.is_dir():
+            return str(path)
+        print(f"  not a folder: {path}")
 
 
 def _ask_password() -> str | None:
@@ -115,23 +131,38 @@ def _show_links(server: ShareServer, config: ShareConfig) -> None:
         print("\nThis QR code works once. A new one is shown after each device connects.")
 
 
+def _show_pin_links(server: ShareServer, config: ShareConfig, pin: str) -> None:
+    print("Open this address in a browser on the same WiFi:")
+    for ip in discover_ips():
+        print(f"  {build_url(ip, config.port)}")
+    if server.public_url:
+        print("Or from anywhere (internet):")
+        print(f"  {server.public_url}")
+    print(f"\nPassword: {pin}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    directory = args.directory if args.directory is not None else _ask_directory()
+    strict = args.password is not None
     password = args.password
-    if password == "" or (args.ngrok and password is None):
-        password = _ask_password()  # --ngrok never runs without a password
+    if strict and password == "":
+        password = _ask_password()
         if password is None:
             return 2
+    elif not strict:
+        password = f"{secrets.randbelow(10000):04d}"  # random 4-digit PIN
 
     try:
         config = ShareConfig(
-            root=args.directory,
+            root=directory,
             port=args.port,
             allow_upload=args.upload,
             open_firewall=args.open_firewall,
             max_upload_bytes=args.max_upload_mb * 1024 * 1024 if args.max_upload_mb else None,
             password=password,
+            require_invite=strict,
         )
     except ConfigError as e:
         print(f"error: {e}")
@@ -158,13 +189,17 @@ def main(argv: list[str] | None = None) -> int:
 
     print(f"Sharing: {config.root}")
     print(f"Mode:    {'download + upload' if config.allow_upload else 'download only'}")
-    print(f"Access:  {'password + one-time QR code' if server.password_protected else 'open to anyone on your network'}")
-    _show_links(server, config)
+    print(f"Access:  {'password + one-time QR code' if strict else 'password (4-digit PIN)'}\n")
+    if strict:
+        _show_links(server, config)
+    else:
+        _show_pin_links(server, config, password)
 
     def on_event(event: Event) -> None:
         if isinstance(event, DeviceConnected):
             print(f"\n  {event.client} connected.\n")
-            _show_links(server, config)
+            if strict:
+                _show_links(server, config)
 
     server.bus.subscribe(on_event)
 

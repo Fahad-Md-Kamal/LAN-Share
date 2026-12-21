@@ -91,7 +91,7 @@ class ShareServer:
             raise ServerStartError(f"Cannot listen on port {config.port}: {e.strerror or e}") from e
 
         if config.password is not None:
-            self.gate.set_password(config.password)
+            self.gate.set_password(config.password, config.require_invite)
         self._httpd, self._config = httpd, config
         self._thread = threading.Thread(
             target=httpd.serve_forever, kwargs={"poll_interval": 0.1}, name="lan-share-http", daemon=True

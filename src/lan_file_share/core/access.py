@@ -35,6 +35,7 @@ class AccessGate:
         self._salt = b""
         self._digest: bytes | None = None  # only a hash of the password is ever kept
         self._invite: str | None = None
+        self._require_invite = True
         self._sessions: set[str] = set()
         self._failures: dict[str, tuple[int, float]] = {}  # client -> (count, locked_until)
 
@@ -47,15 +48,21 @@ class AccessGate:
     def invite(self) -> str | None:
         return self._invite
 
-    def set_password(self, password: str) -> None:
-        """Start requiring this password. Logs out every device and issues a fresh invite."""
+    @property
+    def requires_invite(self) -> bool:
+        return self._require_invite
+
+    def set_password(self, password: str, require_invite: bool = True) -> None:
+        """Start requiring this password. Logs out every device and issues a fresh invite.
+        With require_invite=False the password alone is enough (no QR code / invite link)."""
         salt = secrets.token_bytes(16)
         digest = _hash(password, salt)
         with self._lock:
             self._salt, self._digest = salt, digest
+            self._require_invite = require_invite
             self._sessions.clear()
             self._failures.clear()
-            self._invite = secrets.token_urlsafe(16)
+            self._invite = secrets.token_urlsafe(16) if require_invite else None
 
     def clear(self) -> None:
         with self._lock:
@@ -93,9 +100,12 @@ class AccessGate:
             if until > now:
                 return None, "locked"
 
-            invite_ok = self._invite is not None and bool(invite) and secrets.compare_digest(
-                (invite or "").encode(), self._invite.encode()
-            )
+            if not self._require_invite:
+                invite_ok = True
+            else:
+                invite_ok = self._invite is not None and bool(invite) and secrets.compare_digest(
+                    (invite or "").encode(), self._invite.encode()
+                )
             password_ok = self._digest is not None and secrets.compare_digest(digest_attempt, self._digest)
             if not (invite_ok and password_ok):
                 count += 1
@@ -106,5 +116,6 @@ class AccessGate:
             self._failures.pop(client, None)
             session = secrets.token_urlsafe(24)
             self._sessions.add(session)
-            self._invite = secrets.token_urlsafe(16)  # the used QR code is now dead
+            if self._require_invite:
+                self._invite = secrets.token_urlsafe(16)  # the used QR code is now dead
             return session, "ok"

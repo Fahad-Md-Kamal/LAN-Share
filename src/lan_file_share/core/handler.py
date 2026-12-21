@@ -84,6 +84,10 @@ def make_handler(
             if not gate.active or gate.session_valid(self._session_cookie()):
                 return True
 
+            if not gate.requires_invite:
+                self._send_html(HTTPStatus.OK, render_login(""))  # password-only: just ask for it
+                return False
+
             query = urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query)
             invite = next((value for key, value in query if key == AccessGate.QUERY), None)
             if invite is not None and gate.invite_valid(invite):
