@@ -14,7 +14,7 @@ from .access import AccessGate
 from .config import ShareConfig
 from .events import DeviceConnected, EventBus, FileReceived, LoginFailed, RequestServed, UploadRejected
 from .multipart import MultipartError, MultipartParser, PartHeaders
-from .paths import resolve_within, sanitize_filename
+from .paths import is_within, resolve_within, sanitize_filename
 from .uploads import UploadSink
 from .web.templates import ListingEntry, render_listing, render_login
 
@@ -61,10 +61,11 @@ def make_handler(
             peer = self.client_address[0]
             headers = getattr(self, "headers", None)
             # A tunnel agent connects from this machine; trust its forwarded address only then.
+            # The agent appends the real address, so only the last entry counts: a visitor can
+            # invent the ones before it, and would get a fresh set of password guesses each time.
             if headers is not None and peer in ("127.0.0.1", "::1"):
-                forwarded = headers.get("X-Forwarded-For")
-                if forwarded:
-                    return forwarded.split(",")[0].strip()
+                forwarded = ",".join(headers.get_all("X-Forwarded-For", []))
+                return forwarded.rpartition(",")[2].strip() or peer
             return peer
 
         def _url_path(self) -> str:
@@ -154,10 +155,25 @@ def make_handler(
                 super().do_HEAD()
 
         # ---- downloads / listings ----
+        def send_head(self):
+            """Refuse anything that a symlink would take out of the shared folder."""
+            path = Path(self.translate_path(self.path))
+            candidates = [path]
+            if path.is_dir():  # the base class serves an index page instead of the listing
+                candidates += [path / name for name in ("index.html", "index.htm")]
+            if not all(is_within(config.root, candidate) for candidate in candidates):
+                self.send_error(HTTPStatus.NOT_FOUND, "File not found")
+                return None
+            return super().send_head()
+
         def list_directory(self, path):
             try:
                 with os.scandir(path) as scan:
-                    entries = [ListingEntry(e.name, e.is_dir(), _file_size(e)) for e in scan]
+                    entries = [
+                        ListingEntry(e.name, e.is_dir(), _file_size(e))
+                        for e in scan
+                        if not e.is_symlink() or is_within(config.root, Path(e.path))
+                    ]
             except OSError:
                 self.send_error(HTTPStatus.NOT_FOUND, "No permission to list directory")
                 return None

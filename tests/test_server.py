@@ -1,3 +1,4 @@
+import http.client
 import urllib.error
 import urllib.request
 
@@ -120,3 +121,63 @@ def test_port_in_use_raises(make_server, tmp_path):
     other = ShareServer()
     with pytest.raises(ServerStartError):
         other.start(ShareConfig(root=tmp_path, port=server.port, host="127.0.0.1"))
+
+
+@pytest.fixture
+def outside(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("outside")
+    (folder / "secret.txt").write_text("private")
+    return folder
+
+
+def test_download_through_a_link_out_of_the_folder_is_blocked(make_server, tmp_path, outside):
+    (tmp_path / "folder").symlink_to(outside)
+    (tmp_path / "file.txt").symlink_to(outside / "secret.txt")
+    server, _ = make_server()
+    for method in ("GET", "HEAD"):
+        for path in ("/folder", "/folder/", "/folder/secret.txt", "/file.txt"):
+            with pytest.raises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(urllib.request.Request(url(server, path), method=method))
+            assert err.value.code == 404, (method, path)
+
+
+def test_index_page_that_links_out_of_the_folder_is_not_served(make_server, tmp_path, outside):
+    (tmp_path / "index.html").symlink_to(outside / "secret.txt")
+    server, _ = make_server()
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(url(server))
+    assert err.value.code == 404
+
+
+def test_listing_hides_links_out_of_the_folder(make_server, tmp_path, outside):
+    (tmp_path / "escape").symlink_to(outside)
+    (tmp_path / "real.txt").write_text("ok")
+    (tmp_path / "inside.txt").symlink_to(tmp_path / "real.txt")
+    server, _ = make_server()
+    page = urllib.request.urlopen(url(server)).read()
+    assert b"escape" not in page
+    assert b"inside.txt" in page
+    assert urllib.request.urlopen(url(server, "/inside.txt")).read() == b"ok"
+
+
+def test_invented_forwarded_address_does_not_avoid_the_lockout(make_server):
+    """ngrok appends the real address; everything before it was written by the visitor."""
+    server, _ = make_server(password="7391", require_invite=False)
+
+    def wrong_guess(*forwarded: str) -> int:
+        connection = http.client.HTTPConnection("127.0.0.1", server.port)
+        body = b"password=0000"
+        connection.putrequest("POST", "/__login")
+        connection.putheader("Content-Length", str(len(body)))
+        for value in forwarded:
+            connection.putheader("X-Forwarded-For", value)
+        connection.endheaders(body)
+        status = connection.getresponse().status
+        connection.close()
+        return status
+
+    codes = [wrong_guess(f"9.9.9.{n}, 203.0.113.7") for n in range(5)]
+    assert codes == [401] * 5
+    assert wrong_guess("9.9.9.99, 203.0.113.7") == 429
+    assert wrong_guess("9.9.9.100", "203.0.113.7") == 429  # the same list, sent as two headers
+    assert wrong_guess("203.0.113.8") == 401  # another visitor is not locked out

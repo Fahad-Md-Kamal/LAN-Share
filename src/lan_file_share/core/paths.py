@@ -12,13 +12,13 @@ _MAX_NAME_BYTES = 255
 
 def resolve_within(root: Path, url_path: str) -> Path | None:
     """Map a URL path onto `root`. Returns None if it would escape `root` (via `..` or symlinks)."""
-    root = root.resolve()
     candidate = (root / url_path.lstrip("/")).resolve()
-    try:
-        candidate.relative_to(root)
-    except ValueError:
-        return None
-    return candidate
+    return candidate if is_within(root, candidate) else None
+
+
+def is_within(root: Path, path: Path) -> bool:
+    """True if `path` is `root` or below it once every symlink has been followed."""
+    return path.resolve().is_relative_to(root.resolve())
 
 
 def sanitize_filename(raw: str) -> str | None:
