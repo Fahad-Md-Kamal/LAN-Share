@@ -208,9 +208,10 @@ async function openChat(id) {
   messages = [];
   hasOlder = false;
   $('text').value = drafts.get(id) ?? '';
-  growComposer();
+  stick = true;
   renderMessages();
   render();
+  growComposer(); // only after render(): a hidden box measures as 0 pixels high
   await attempt(loadLatest);
   if (matchMedia('(min-width: 721px)').matches) $('text').focus();
 }
@@ -238,15 +239,34 @@ async function loadLatest() {
 }
 
 function addMessages(added, jump = false) {
-  const box = $('messages');
-  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   const known = new Set(messages.map((m) => m.id));
   messages = messages.concat(added.filter((m) => !known.has(m.id))).sort((a, b) => a.id - b.id);
   renderMessages();
-  if (jump || atEnd || added.some((m) => m.sender === state.me.id)) scrollToEnd();
+  if (jump || added.some((m) => m.sender === state.me.id)) stick = true;
+  if (stick) scrollToEnd();
 }
 
 function scrollToEnd() { $('messages').scrollTop = $('messages').scrollHeight; }
+
+// While the reader is at the newest message, stay there when the space changes: the text box
+// grows, the phone keyboard opens, or a picture finishes loading.
+let stick = true;
+$('messages').addEventListener('scroll', () => {
+  const box = $('messages');
+  stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+});
+const spaceObserver = new ResizeObserver(() => { if (stick) scrollToEnd(); });
+spaceObserver.observe($('messages'));
+spaceObserver.observe($('log'));
+
+// iPhones lay the keyboard over the page instead of shrinking it, which would cover the text box.
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', () => {
+    if (visualViewport.scale !== 1) return; // zoomed in, not the keyboard
+    document.body.style.height = `${visualViewport.height}px`;
+    window.scrollTo(0, 0);
+  });
+}
 
 function renderMessages() {
   const chat = current === null ? null : chatById(current);
@@ -286,10 +306,6 @@ function fileNodes(message) {
     if (!image) {
       image = el('img');
       image.alt = message.file.name;
-      image.addEventListener('load', () => {
-        const box = $('messages');
-        if (box.scrollHeight - box.scrollTop - box.clientHeight < image.height + 120) scrollToEnd();
-      }, { once: true });
       image.src = url;
       images.set(message.id, image);
     }
@@ -323,6 +339,7 @@ $('older').addEventListener('click', () => attempt(async () => {
   const page = (await api(`/api/chats/${id}/messages?before=${messages[0].id}`)).messages;
   if (id !== current) return;
   hasOlder = page.length >= 50;
+  stick = false;
   const box = $('messages');
   const fromEnd = box.scrollHeight - box.scrollTop;
   messages = page.concat(messages);
@@ -333,10 +350,11 @@ $('back').addEventListener('click', closeChat);
 document.addEventListener('visibilitychange', () => { if (state) markRead(); });
 
 // ---- sending ----
+window.addEventListener('resize', growComposer); // the text may wrap differently now
 function growComposer() {
   const text = $('text');
   text.style.height = 'auto';
-  text.style.height = `${Math.min(text.scrollHeight + 2, 140)}px`;
+  if (text.scrollHeight) text.style.height = `${Math.min(text.scrollHeight + 2, 140)}px`;
 }
 
 let sending = false;
@@ -359,7 +377,7 @@ async function sendText() {
   }
 }
 
-$('composer').addEventListener('submit', (e) => { e.preventDefault(); sendText(); });
+$('composer').addEventListener('submit', (e) => { e.preventDefault(); $('text').focus(); sendText(); });
 $('text').addEventListener('input', growComposer);
 $('text').addEventListener('keydown', (e) => {
   // On phones Enter makes a new line; there is a Send button.
