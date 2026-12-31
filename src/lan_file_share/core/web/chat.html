@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>LAN Share</title>
+<link rel="stylesheet" href="/chat.css">
+</head>
+<body>
+<p id="offline" role="status" hidden>Connection lost. Trying to reconnect…</p>
+
+<main id="join" hidden>
+  <form id="join-form" class="card">
+    <h1>Join the chat</h1>
+    <label for="join-name">Your name</label>
+    <input id="join-name" maxlength="32" autocomplete="nickname" required>
+    <div id="join-code-row" hidden>
+      <label for="join-code">Sign-in code</label>
+      <input id="join-code" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <p class="hint">You find it on a device where you are already signed in, under your name.</p>
+    </div>
+    <p id="join-error" class="error" role="alert"></p>
+    <button class="primary">Join</button>
+  </form>
+</main>
+
+<div id="app" hidden>
+  <aside>
+    <header>
+      <button id="me" class="plain" title="Your profile"></button>
+      <a id="folder" href="/files/" hidden>PC folder</a>
+    </header>
+    <div class="lists">
+      <div class="list-title"><h2>Chats</h2><button id="new-group">New group</button></div>
+      <ul id="chats"></ul>
+      <h2>People</h2>
+      <ul id="people"></ul>
+      <p id="nobody" class="hint" hidden>Nobody else has joined yet. Others can open the same address on this WiFi.</p>
+    </div>
+  </aside>
+
+  <section id="conversation">
+    <p id="empty">Choose a chat or a person to start.</p>
+    <div id="thread" hidden>
+      <header>
+        <button id="back" aria-label="Back to chats">←</button>
+        <div class="heading"><h1 id="title"></h1><p id="subtitle" class="hint"></p></div>
+        <button id="add-people" hidden>Add people</button>
+        <button id="leave" hidden>Leave</button>
+      </header>
+      <div id="messages">
+        <button id="older" hidden>Show earlier messages</button>
+        <ol id="log"></ol>
+      </div>
+      <ul id="uploads"></ul>
+      <form id="composer">
+        <input id="file" type="file" multiple hidden>
+        <button type="button" id="attach">Send files</button>
+        <textarea id="text" rows="1" maxlength="4000" placeholder="Message" aria-label="Message"></textarea>
+        <button class="primary">Send</button>
+      </form>
+    </div>
+  </section>
+</div>
+
+<dialog id="people-dialog">
+  <form method="dialog">
+    <h1 id="people-title"></h1>
+    <div id="group-name-row">
+      <label for="group-name">Group name</label>
+      <input id="group-name" maxlength="32">
+    </div>
+    <ul id="choices"></ul>
+    <p id="people-error" class="error" role="alert"></p>
+    <div class="actions"><button type="button" class="close">Cancel</button><button type="button" id="people-ok" class="primary"></button></div>
+  </form>
+</dialog>
+
+<dialog id="profile">
+  <form method="dialog">
+    <h1 id="profile-name"></h1>
+    <p>Your sign-in code</p>
+    <p id="profile-code"></p>
+    <p class="hint">Write it down. With your name and this code you can sign in on another device, or again if this browser forgets you. Anyone who has it can read your chats.</p>
+    <div class="actions"><button type="button" class="close primary">Done</button></div>
+  </form>
+</dialog>
+
+<p id="toast" role="alert" hidden></p>
+<script src="/chat.js"></script>
+</body>
+</html>

@@ -30,10 +30,10 @@ RemoteState = Literal["unavailable", "idle", "off", "starting", "on"]
 
 _REMOTE_HINTS: dict[str, str] = {
     "unavailable": "Install ngrok to enable internet access.",
-    "idle": "Start sharing to enable internet access.",
-    "off": "Local WiFi only. Phone and PC must be on the same network.",
+    "idle": "Start the messenger to enable internet access.",
+    "off": "This WiFi only. Browsers warn once about the certificate.",
     "starting": "Starting ngrok…",
-    "on": "Public link is live. Visitors need the QR code and your password.",
+    "on": "Public link is live. Only your password protects it.",
 }
 
 
@@ -55,7 +55,7 @@ class SharePanel(QFrame):
         layout.setSpacing(8)
 
         top = QHBoxLayout()
-        top.addWidget(make_label("SCAN WITH YOUR PHONE", "section"))
+        top.addWidget(make_label("SCAN TO JOIN", "section"))
         top.addStretch(1)
         self._dot = PulseDot()
         self._pill = make_label("Stopped", "pill")
@@ -128,7 +128,7 @@ class SharePanel(QFrame):
         info.addLayout(buttons)
 
         info.addSpacing(8)
-        self._remote = Toggle("Share over the internet")
+        self._remote = Toggle("Open to the internet")
         self._remote.clicked.connect(self.remote_toggled)
         info.addWidget(self._remote)
         self._remote_hint = make_label("", "hint")

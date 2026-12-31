@@ -4,7 +4,7 @@ import urllib.request
 
 import pytest
 
-from lan_file_share.core import ShareConfig, ShareServer, TunnelError, TunnelStatus
+from lan_file_share.core import ConfigError, ShareConfig, ShareServer, TunnelError, TunnelStatus
 from lan_file_share.core.network import with_invite
 from lan_file_share.core.tunnel import _started_tunnel_url
 
@@ -66,6 +66,14 @@ def test_tunnel_refuses_to_start_without_a_password(served):
     server.start_tunnel()
     assert tunnel.started_on is None and server.public_url is None
     assert kinds(events) == ["failed"]
+
+
+def test_password_can_not_be_removed_while_on_the_internet(served):
+    server, _ = served(FakeTunnel())
+    server.start_tunnel()
+    with pytest.raises(ConfigError):
+        server.set_password(None)
+    assert server.password_protected
 
 
 def test_stopping_the_tunnel_keeps_the_password_gate(served):

@@ -29,6 +29,10 @@ ul { list-style: none; margin: 0; padding: 0; background: #161a30; border: 1px s
 li + li { border-top: 1px solid #252a4a; }
 a { display: flex; gap: 12px; align-items: center; padding: 14px 16px; color: inherit; text-decoration: none; }
 a:active { background: #1e2342; }
+li { display: flex; align-items: center; }
+li a:first-child { flex: 1; min-width: 0; }
+.download { flex: none; margin-right: 12px; padding: 8px 12px; border: 1px solid #7c5cff; border-radius: 10px;
+            font-size: 14px; font-weight: 600; }
 .name { flex: 1; word-break: break-all; }
 .size { color: #8c93bd; font-size: 13px; white-space: nowrap; }
 .upload { margin-top: 24px; padding: 18px; background: #161a30; border: 1px solid #252a4a; border-radius: 16px; }
@@ -90,19 +94,30 @@ def render_login(invite: str, error: str = "") -> bytes:
     return page.encode("utf-8")
 
 
-def render_listing(display_path: str, entries: Iterable[ListingEntry], allow_upload: bool) -> bytes:
+def render_listing(
+    display_path: str, entries: Iterable[ListingEntry], allow_upload: bool, home: str | None = None
+) -> bytes:
+    """`home`: optional link shown at the top, back to the messenger."""
     rows = []
+    if home is not None:
+        rows.append(f'<li><a href="{html.escape(home)}"><span>💬</span><span class="name">Back to chat</span></a></li>')
     if display_path != "/":
         rows.append('<li><a href="../"><span>↩</span><span class="name">..</span></a></li>')
     for entry in entries:
         shown = entry.name + ("/" if entry.is_dir else "")
         icon = "📁" if entry.is_dir else "📄"
         size = human_size(entry.size) if entry.size is not None and not entry.is_dir else ""
+        href = urllib.parse.quote(shown)
+        download = (
+            ""
+            if entry.is_dir
+            else f'<a class="download" href="{href}" download aria-label="Download {html.escape(shown)}">Download</a>'
+        )
         rows.append(
-            f'<li><a href="{urllib.parse.quote(shown)}">'
+            f'<li><a href="{href}">'
             f"<span>{icon}</span>"
             f'<span class="name">{html.escape(shown)}</span>'
-            f'<span class="size">{size}</span></a></li>'
+            f'<span class="size">{size}</span></a>{download}</li>'
         )
 
     title = html.escape(display_path, quote=False)

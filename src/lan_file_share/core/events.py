@@ -65,7 +65,7 @@ class TunnelStatus:
 
 @dataclass(frozen=True, slots=True)
 class DeviceConnected:
-    """A phone logged in. Its QR code is now used up and a new one is available."""
+    """A device logged in. If one-time QR codes are on, its code is used up and a new one is available."""
 
     client: str
 
@@ -78,7 +78,18 @@ class LoginFailed:
 
 @dataclass(frozen=True, slots=True)
 class PasswordChanged:
-    """The password changed: every device was logged out and the QR code is new."""
+    """The password changed: every device was logged out and any one-time QR code is new.
+    `protected` is False if the password was removed."""
+
+    protected: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class UserJoined:
+    """Someone picked a name in the messenger, or signed in to theirs on another device."""
+
+    client: str
+    name: str
 
 
 Event = (
@@ -92,6 +103,7 @@ Event = (
     | DeviceConnected
     | LoginFailed
     | PasswordChanged
+    | UserJoined
 )
 
 

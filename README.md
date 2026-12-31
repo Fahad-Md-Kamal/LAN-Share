@@ -1,25 +1,20 @@
 # LAN Share
 
-Share a folder between your PC and your phone over WiFi. Scan a QR code and you're connected, with nothing to install on the phone.
+A messenger for your WiFi. One PC hosts it; everyone on the same network joins from a normal browser, on a phone or a computer, with nothing to install.
 
-LAN Share runs a small web server on your computer. Your phone opens it in its normal browser, so files move at full local-network speed and never leave your network.
+Messages and files go directly to the host PC and stay there. No account and no internet connection needed.
 
 ## Features
 
-- **Scan and go.** A QR code opens the shared folder in your phone's browser.
-- **Desktop app and CLI.** Use the PySide6 GUI, or `lan-share` in a terminal.
-- **Two-way transfer.** Download from the PC. Optionally let the phone upload files, with multi-file selection and a progress bar.
-- **Safe uploads.**
-  - Files stream to disk, so memory use is constant even for multi-GB videos.
-  - Existing files are never overwritten (`photo (1).jpg`).
-  - A partial transfer never leaves a truncated file behind.
-  - Filenames are sanitized and paths can't escape the shared folder.
-- **Password and one-time QR codes.** The app asks for a password at launch. A phone must scan the QR code *and* enter the password. Each QR code works for one device, then a new one appears.
-- **Optional internet access.** A switch in the app (or `--ngrok`) shares the folder through an ngrok tunnel. It always requires the password, and turns off again with one click.
-- **Optional firewall help (Ubuntu/ufw).** Open the port while sharing and close it again when you stop, so it isn't left exposed.
-- **Picks the right network address.** It prefers your WiFi interface and skips Docker bridge addresses.
-- **Live activity.** The app shows connected devices, requests, received files and a running log.
-- **Mobile-friendly pages.** The directory listing and upload form are designed for small screens.
+- **Chats.** An Everyone room, one-to-one chats, and groups that anyone can create. Only members see a group or a one-to-one chat.
+- **File sharing in any chat.** Several files at once, with progress. Drag and drop and pasting work too, and pictures show a preview.
+- **History.** Messages and files are kept on the host PC and are still there after a restart.
+- **Simple joining.** Scan the QR code or type the address, enter the shared password (if the host set one), pick a name.
+- **Encrypted.** Everything travels over HTTPS.
+- **Optional PC folder.** The host can also share one folder for browsing, downloading and (if allowed) uploading. Off by default.
+- **Desktop app and CLI.** Host with the PySide6 app or with `lan-share` in a terminal.
+- **Optional firewall help (Ubuntu/ufw)** and **optional internet access (ngrok)**, both off by default.
+- **Folder-only mode.** `lan-share --no-chat` shares just a folder, without the messenger.
 
 ## Install
 
@@ -43,31 +38,44 @@ pip install .
 uv run lan-share-gui
 ```
 
-1. Set a password when the app asks for it (every launch; it is never saved).
-2. Choose a folder (use **Browse** or drag a folder onto the window).
-3. Pick your WiFi address under **Network** if more than one is listed.
-4. Optionally turn on **Allow phone to upload files**.
-5. Click **Start sharing**, scan the QR code with your phone and enter the password.
+1. Set a password of at least 8 characters, or leave it empty to let anyone on the WiFi join. It is asked at every launch and never saved.
+2. Pick your WiFi address under **Network** if more than one is listed.
+3. Optionally turn on **Also share a folder from this PC** and choose the folder.
+4. Click **Start messenger**. Others scan the QR code or type the address. Use **Open** to chat from this PC.
 
-Use **Change password** at any time. While sharing, it logs out every connected phone and replaces the QR code.
+**Change password** logs everyone out, which is also the way to remove someone. Leaving it empty there removes the password.
 
-The app remembers your last folder, port and upload setting, but not the password.
+### Joining
+
+1. Open the address. It starts with `https://`.
+2. The browser warns about the certificate the first time, because no public authority can vouch for a PC on your WiFi. To be sure you reached the right PC, compare the SHA-256 fingerprint in the certificate details with the one the host shows. Then accept.
+3. Enter the password, if there is one, and pick a name.
+
+Names belong to whoever took them first. Click your name to see your **sign-in code**: with it you can use the same name on a second device, or get back in if the browser forgets you. That also happens when the host PC gets a new address, so write the code down.
 
 ### Command line
 
 ```bash
-uv run lan-share                       # asks which folder to share, prints a URL and a random 4-digit password
-uv run lan-share ~/Downloads           # share a specific folder
-uv run lan-share ~/Downloads --upload  # also let the phone upload into it
+uv run lan-share                       # messenger only; asks for a password, then prints the address and a QR code
+uv run lan-share ~/Public              # also share this folder
+uv run lan-share ~/Public --upload     # and let people upload into it
 uv run lan-share --port 9000 --max-upload-mb 500
 uv run lan-share --open-firewall       # open the port in ufw for this session only
-uv run lan-share --password            # strict mode: your own password plus a one-time QR code
-uv run lan-share --ngrok               # also share over the internet (needs ngrok; always asks for a password)
+uv run lan-share --ngrok               # also reachable from the internet (needs ngrok)
 ```
 
-It asks for the folder, then prints the URL and a random 4-digit password. Open the URL on any device on the network and enter the password. No QR code and no GUI needed. Wrong guesses lock a device out for 60 seconds after 5 tries. Press `Ctrl+C` to stop.
+It asks for a password at every start. Leave it empty to run without one. `--password PASSWORD` skips the question, for scripts. Press `Ctrl+C` to stop.
 
-With `--password`, the CLI uses your own password and a one-time QR code per device, as the app does.
+**Folder-only mode** shares a folder over plain HTTP without the messenger:
+
+```bash
+uv run lan-share --no-chat ~/Downloads             # asks for a password; empty for none
+uv run lan-share --no-chat ~/Downloads --password  # a password is required, plus a one-time QR code per device
+```
+
+### Where the data lives
+
+Messages, chat files and the certificate are in `~/.local/share/lan-share` (Linux), `~/Library/Application Support/lan-share` (macOS) or `%LOCALAPPDATA%\lan-share` (Windows). Stop LAN Share and delete that folder to erase everything.
 
 ## Troubleshooting
 
@@ -83,17 +91,17 @@ With `--password`, the CLI uses your own password and a one-time QR code per dev
 By default LAN Share is local-only. To reach it from outside your WiFi:
 
 1. Install [ngrok](https://ngrok.com/download) and run `ngrok config add-authtoken <token>` once (a free account is enough).
-2. Start sharing, then flip **Share over the internet** in the app. The CLI equivalent is `--ngrok`.
-3. Pick **Internet** next to the address and scan the new QR code, or copy the link.
+2. Start the messenger, then flip **Open to the internet** in the app. The CLI equivalent is `--ngrok`.
+3. Pick **Internet** next to the address and scan the QR code, or copy the link.
 4. Flip the switch off to close the tunnel. Local sharing keeps working.
 
 How it stays safe:
 
-- **A password is required.** Internet access refuses to start without one, so the folder is never exposed unprotected.
-- Visitors need the one-time QR code *and* the password. A used QR code is dead; a new one is shown after every connection.
-- Wrong guesses are limited: after 5 failures a device is locked out for 60 seconds.
-- Turning it on asks for confirmation first, and warns you if uploads are enabled.
-- Stopping sharing or quitting the app also shuts the tunnel down.
+- **A password is required,** at least 8 characters in the messenger. It is the only thing between the internet and your messenger, so use a long one.
+- After 5 wrong guesses a device is locked out for 60 seconds. Each further lockout lasts twice as long, up to an hour.
+- The app asks for confirmation first, and warns you if a folder is shared.
+- Stopping or quitting also shuts the tunnel down.
+- With `--no-chat --password`, visitors need a one-time QR code as well. That is the safer choice if you only want to send files.
 
 What to expect:
 
@@ -103,7 +111,7 @@ What to expect:
 
 ### Letting LAN Share manage the firewall (ufw)
 
-If ufw is installed, the app shows **Open firewall port while sharing**, and the CLI has `--open-firewall`. It's off by default.
+If ufw is installed, the app shows **Open firewall port while running**, and the CLI has `--open-firewall`. It's off by default.
 
 - When sharing starts, LAN Share adds a rule allowing inbound TCP on the chosen port. The app asks for your password through the system prompt (`pkexec`); the CLI uses `sudo`.
 - When you stop sharing, or quit, it removes that rule again.
@@ -116,14 +124,26 @@ Only ufw is supported for now. Firewalls such as firewalld or nftables can be ad
 
 ## Security
 
-LAN Share is built for trusted networks.
+LAN Share opens a door into the host PC, so it opens as little as possible.
 
-- **Password protection.** With a password set (always in the app), the folder, downloads and uploads are refused until a phone has scanned a valid QR code and entered the password. The server keeps only a salted hash of the password, in memory.
-- **One-time QR codes.** Logging in uses up the QR code and issues a new one. Changing the password logs every device out.
-- **Plain HTTP on the local network.** The password and session cookie travel unencrypted over your WiFi, so someone sniffing it could capture them. The internet tunnel uses HTTPS. Avoid public WiFi.
-- Without a password (CLI without `--password`) anyone on your network with the address can browse the folder.
-- Share only the folder you intend to, and stop sharing when you're done.
-- Uploads are off by default.
+**What protects the host**
+
+- No folder is shared unless you turn it on. Even then, hidden files, links that lead out of the folder and the messenger's own data are never served, and the whole disk can't be shared.
+- Only private-network addresses may connect. The number of connections, the message rate and the upload size are limited, and uploads never use the last GB of disk space.
+- Chat files are stored under random names without an extension, readable only by your account. Uploads can't create hidden files. HTML and similar files are only offered as downloads, or shown without scripts.
+- Every request for a chat or a file checks that the person is a member.
+- With a password set, nothing can be reached before entering it. Only a salted hash of the password is kept, in memory. It refuses to run as root.
+
+**What it does not do**
+
+- **Without a password, anyone on the WiFi can join,** read the Everyone room and open the shared folder if there is one. Internet access always requires a password.
+- **No sandbox.** It runs as your user, so a serious bug could reach whatever your account can.
+- **The host can read everything.** Chats are stored unencrypted on the host PC, including one-to-one chats.
+- **No virus scan.** Treat received files like any download.
+- **The certificate warning matters.** Someone who accepts it without comparing the fingerprint could be talking to an impostor.
+- **Internet mode passes through ngrok,** which can read the traffic.
+- **`--no-chat` uses plain HTTP,** so its password and files can be captured on the WiFi.
+- It has not been independently audited. On an office network, check that running it is allowed.
 
 ## Project layout
 
@@ -142,7 +162,13 @@ src/lan_file_share/
     events.py      Domain events and a thread-safe EventBus
     stats.py       Session counters built from events
     network.py     LAN address discovery
-    web/           HTML served to the phone
+    tls.py         Self-signed certificate for the messenger
+    chat/          Messenger
+      store.py       SQLite storage
+      service.py     Rules: who may join, see and post
+      hub.py         Live updates to open browsers
+      routes.py      HTTP API under /api/
+    web/           Pages served to browsers
   cli/         `lan-share` command
   gui/         PySide6 app
     controller.py  Bridges core events onto the GUI thread

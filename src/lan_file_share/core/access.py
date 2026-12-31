@@ -19,6 +19,7 @@ LoginResult = Literal["ok", "bad_invite", "bad_password", "locked"]
 _ITERATIONS = 200_000
 MAX_FAILURES = 5
 LOCKOUT_SECONDS = 60.0
+MAX_LOCKOUT_SECONDS = 3600.0  # each further lockout doubles, up to this
 
 
 def _hash(password: str, salt: bytes) -> bytes:
@@ -38,6 +39,7 @@ class AccessGate:
         self._require_invite = True
         self._sessions: set[str] = set()
         self._failures: dict[str, tuple[int, float]] = {}  # client -> (count, locked_until)
+        self._lockouts: dict[str, int] = {}  # client -> how often it was locked out
 
     # ---- state ----
     @property
@@ -62,6 +64,7 @@ class AccessGate:
             self._require_invite = require_invite
             self._sessions.clear()
             self._failures.clear()
+            self._lockouts.clear()
             self._invite = secrets.token_urlsafe(16) if require_invite else None
 
     def clear(self) -> None:
@@ -70,6 +73,7 @@ class AccessGate:
             self._salt = b""
             self._sessions.clear()
             self._failures.clear()
+            self._lockouts.clear()
 
     # ---- checks ----
     def invite_valid(self, candidate: str | None) -> bool:
@@ -109,11 +113,16 @@ class AccessGate:
             password_ok = self._digest is not None and secrets.compare_digest(digest_attempt, self._digest)
             if not (invite_ok and password_ok):
                 count += 1
-                locked_until = now + LOCKOUT_SECONDS if count >= MAX_FAILURES else 0.0
+                locked_until = 0.0
+                if count >= MAX_FAILURES:
+                    previous = self._lockouts.get(client, 0)
+                    self._lockouts[client] = previous + 1
+                    locked_until = now + min(LOCKOUT_SECONDS * 2 ** min(previous, 10), MAX_LOCKOUT_SECONDS)
                 self._failures[client] = (0 if locked_until else count, locked_until)
                 return None, ("bad_invite" if not invite_ok else "bad_password")
 
             self._failures.pop(client, None)
+            self._lockouts.pop(client, None)
             session = secrets.token_urlsafe(24)
             self._sessions.add(session)
             if self._require_invite:

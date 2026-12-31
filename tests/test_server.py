@@ -12,6 +12,8 @@ from lan_file_share.core import (
     ShareConfig,
     ShareServer,
 )
+from lan_file_share.core import handler
+from lan_file_share.core.network import is_local_client
 
 BOUNDARY = "TESTBOUNDARY"
 
@@ -181,3 +183,50 @@ def test_invented_forwarded_address_does_not_avoid_the_lockout(make_server):
     assert wrong_guess("9.9.9.99, 203.0.113.7") == 429
     assert wrong_guess("9.9.9.100", "203.0.113.7") == 429  # the same list, sent as two headers
     assert wrong_guess("203.0.113.8") == 401  # another visitor is not locked out
+
+
+def test_hidden_files_are_neither_listed_nor_served(make_server, tmp_path):
+    (tmp_path / ".env").write_text("SECRET")
+    server, _ = make_server()
+    assert b".env" not in urllib.request.urlopen(url(server)).read()
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(url(server, "/.env"))
+    assert err.value.code == 404
+
+
+def test_uploads_can_not_create_hidden_files(make_server, tmp_path):
+    server, _ = make_server(allow_upload=True)
+    upload(server, ".bashrc", b"x")
+    assert not (tmp_path / ".bashrc").exists()
+    assert (tmp_path / "bashrc").read_bytes() == b"x"
+
+
+def test_a_link_to_itself_does_not_break_the_listing(make_server, tmp_path):
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    (tmp_path / "ok.txt").write_text("x")
+    server, _ = make_server()
+    page = urllib.request.urlopen(url(server)).read()
+    assert b"ok.txt" in page and b"loop" not in page
+
+
+def test_null_byte_in_the_address_is_a_plain_404(make_server):
+    server, _ = make_server()
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(url(server, "/%00"))
+    assert err.value.code == 404
+
+
+def test_uploads_stop_before_the_disk_is_full(make_server, tmp_path, monkeypatch):
+    monkeypatch.setattr(handler, "_DISK_RESERVE", 2**62)
+    server, _ = make_server(allow_upload=True)
+    with pytest.raises(urllib.error.HTTPError) as err:
+        upload(server, "a.txt", b"x")
+    assert err.value.code == 507
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_only_private_addresses_are_local():
+    for address in ("127.0.0.1", "192.168.1.5", "10.0.0.9", "172.16.3.3", "169.254.1.1"):
+        assert is_local_client(address), address
+    for address in ("8.8.8.8", "1.1.1.1", "nonsense"):
+        assert not is_local_client(address), address

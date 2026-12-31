@@ -73,6 +73,19 @@ def test_lockout_after_repeated_failures_then_expires():
     assert gate.login("1.1.1.1", gate.invite, "secret")[1] == "ok"
 
 
+def test_every_further_lockout_doubles():
+    clock = Clock()
+    gate = AccessGate(clock)
+    gate.set_password("secret")
+    waits = []
+    for _ in range(3):
+        for _ in range(MAX_FAILURES):
+            gate.login("1.1.1.1", gate.invite, "bad")
+        waits.append(gate.lockout_remaining("1.1.1.1"))
+        clock.now += waits[-1] + 1
+    assert waits == [LOCKOUT_SECONDS, 2 * LOCKOUT_SECONDS, 4 * LOCKOUT_SECONDS]
+
+
 def test_clear_drops_everything():
     gate = AccessGate()
     gate.set_password("secret")

@@ -12,13 +12,29 @@ _MAX_NAME_BYTES = 255
 
 def resolve_within(root: Path, url_path: str) -> Path | None:
     """Map a URL path onto `root`. Returns None if it would escape `root` (via `..` or symlinks)."""
-    candidate = (root / url_path.lstrip("/")).resolve()
-    return candidate if is_within(root, candidate) else None
+    candidate = root / url_path.lstrip("/")
+    return candidate.resolve() if is_within(root, candidate) else None
 
 
 def is_within(root: Path, path: Path) -> bool:
-    """True if `path` is `root` or below it once every symlink has been followed."""
-    return path.resolve().is_relative_to(root.resolve())
+    """True if `path` is `root` or below it once every symlink has been followed.
+    Paths that can't be followed (a link to itself, a null byte) count as outside."""
+    try:
+        return path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def is_shareable(root: Path, path: Path) -> bool:
+    """True if visitors may see `path`: inside `root` and not hidden (`.env`, `.ssh/...`),
+    neither by its own name nor by the name of what it links to."""
+    if not is_within(root, path):
+        return False
+    root = root.resolve()
+    ways = [path.resolve().relative_to(root)]
+    if path.is_relative_to(root):
+        ways.append(path.relative_to(root))
+    return not any(part.startswith(".") for way in ways for part in way.parts)
 
 
 def sanitize_filename(raw: str) -> str | None:

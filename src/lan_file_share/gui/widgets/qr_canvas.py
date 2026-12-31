@@ -62,4 +62,4 @@ class QrCanvas(QWidget):
         font.setPixelSize(13)
         p.setFont(font)
         p.setPen(QColor(theme.MUTED))
-        p.drawText(rect, Qt.AlignCenter, "Press Start sharing\nto get a QR code")
+        p.drawText(rect, Qt.AlignCenter, "Press Start messenger\nto get a QR code")

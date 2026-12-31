@@ -1,4 +1,4 @@
-from lan_file_share.core.paths import resolve_within, sanitize_filename, unique_destination
+from lan_file_share.core.paths import is_shareable, is_within, resolve_within, sanitize_filename, unique_destination
 
 
 def test_resolve_within_allows_children(tmp_path):
@@ -45,3 +45,19 @@ def test_unique_destination_never_overwrites(tmp_path):
     assert unique_destination(tmp_path, "a.txt") == tmp_path / "a (1).txt"
     (tmp_path / "a (1).txt").write_text("x")
     assert unique_destination(tmp_path, "a.txt") == tmp_path / "a (2).txt"
+
+
+def test_unusable_paths_count_as_outside(tmp_path):
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    assert not is_within(tmp_path, tmp_path / "loop")
+    assert resolve_within(tmp_path, "/a\x00b") is None
+
+
+def test_hidden_files_are_not_shareable(tmp_path):
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "key").write_text("private")
+    (tmp_path / "innocent").symlink_to(tmp_path / ".ssh" / "key")
+    (tmp_path / "ok.txt").write_text("x")
+    assert is_shareable(tmp_path, tmp_path / "ok.txt")
+    for hidden in (".ssh", ".ssh/key", "innocent"):
+        assert not is_shareable(tmp_path, tmp_path / hidden), hidden

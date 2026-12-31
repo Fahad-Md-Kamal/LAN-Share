@@ -60,8 +60,12 @@ class ShareController(QObject):
     def invite_token(self) -> str | None:
         return self._server.invite_token
 
-    def set_password(self, password: str) -> None:
-        """Change the password of the running share. Raises ConfigError if it is too short."""
+    @property
+    def fingerprint(self) -> str | None:
+        return self._server.fingerprint
+
+    def set_password(self, password: str | None) -> None:
+        """Change or (None) remove the password while running. Raises ConfigError if not possible."""
         self._server.set_password(password)
 
     def set_remote(self, enabled: bool) -> None:

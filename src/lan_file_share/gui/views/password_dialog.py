@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from ...core.config import MIN_PASSWORD_LENGTH
+from ...core.config import MIN_CHAT_PASSWORD_LENGTH
 from ..widgets.helpers import make_label
 
 
 class PasswordDialog(QDialog):
-    """Asks for a new password twice. `password()` is valid once the dialog is accepted."""
+    """Asks for a new password twice; empty means no password.
+    `password()` is valid once the dialog is accepted."""
 
     def __init__(self, parent: QWidget | None, title: str, intro: str, accept_text: str):
         super().__init__(parent)
@@ -49,12 +50,12 @@ class PasswordDialog(QDialog):
         field.returnPressed.connect(self._submit)
         return field
 
-    def password(self) -> str:
-        return self._first.text()
+    def password(self) -> str | None:
+        return self._first.text() or None
 
     def _submit(self) -> None:
-        if len(self._first.text()) < MIN_PASSWORD_LENGTH:
-            self._error.setText(f"Use at least {MIN_PASSWORD_LENGTH} characters.")
+        if 0 < len(self._first.text()) < MIN_CHAT_PASSWORD_LENGTH:
+            self._error.setText(f"Use at least {MIN_CHAT_PASSWORD_LENGTH} characters, or leave both empty.")
         elif self._first.text() != self._second.text():
             self._error.setText("The two passwords don't match.")
         else:

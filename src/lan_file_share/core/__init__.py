@@ -15,6 +15,7 @@ from .events import (
     ServerStopped,
     TunnelStatus,
     UploadRejected,
+    UserJoined,
 )
 from .firewall import Firewall, FirewallError, UfwFirewall
 from .server import ShareServer
@@ -46,4 +47,5 @@ __all__ = [
     "TunnelStatus",
     "UfwFirewall",
     "UploadRejected",
+    "UserJoined",
 ]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import socket
 
 # Docker's default bridge: reachable only from this machine, never from a phone.
@@ -24,8 +25,17 @@ def discover_ips() -> list[str]:
     return ips or ["127.0.0.1"]
 
 
-def build_url(ip: str, port: int) -> str:
-    return f"http://{ip}:{port}/"
+def build_url(ip: str, port: int, https: bool = False) -> str:
+    return f"{'https' if https else 'http'}://{ip}:{port}/"
+
+
+def is_local_client(address: str) -> bool:
+    """True for this PC and private-network addresses; False for public internet addresses."""
+    try:
+        ip = ipaddress.ip_address(address.partition("%")[0])
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local
 
 
 def with_invite(url: str, invite: str | None) -> str:

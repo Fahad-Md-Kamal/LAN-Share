@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import dataclasses
 from pathlib import Path
 
 from PySide6.QtCore import QPointF
 from PySide6.QtGui import QColor, QPainter, QRadialGradient
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QVBoxLayout, QWidget
 
-from ...core import DeviceConnected, Event, PasswordChanged, ShareError, TunnelStatus, UfwFirewall
+from ...core import DeviceConnected, Event, PasswordChanged, ServerStarted, ShareError, TunnelStatus, UfwFirewall
 from ...core.network import build_url, discover_ips, with_invite
 from .. import theme
 from ..controller import ShareController
@@ -25,7 +24,7 @@ class MainWindow(QWidget):
 
     def __init__(
         self,
-        password: str,
+        password: str | None,
         controller: ShareController | None = None,
         settings: AppSettings | None = None,
     ):
@@ -69,7 +68,7 @@ class MainWindow(QWidget):
         titles.setSpacing(0)
         titles.addWidget(GradientText("LAN Share"))
         titles.addWidget(
-            make_label("Send files between this PC and your phone over WiFi — no app needed.", "subtitle")
+            make_label("Chat and share files with everyone on this WiFi. They only need a browser.", "subtitle")
         )
         header.addLayout(titles)
         header.addStretch(1)
@@ -81,8 +80,7 @@ class MainWindow(QWidget):
             self._controller.stop()
             return
         try:
-            config = dataclasses.replace(self._controls.build_config(), password=self._password)
-            self._controller.start(config)
+            self._controller.start(self._controls.build_config(self._password))
         except ShareError as e:
             self._share.add_activity("error", str(e))
             return
@@ -91,19 +89,22 @@ class MainWindow(QWidget):
     def _change_password(self) -> None:
         running = self._controller.running
         intro = (
-            "Choose a new password. Every connected phone is logged out and the QR code changes."
+            "Choose a new password. Everyone is logged out and has to enter the new one. "
+            "Leave it empty to let anyone on this WiFi in."
             if running
-            else "Choose the password phones must enter after scanning the QR code."
+            else "Choose the password people must enter to join. Leave it empty to let anyone on this WiFi in."
         )
         dialog = PasswordDialog(self, "Change password", intro, "Save password")
         if dialog.exec() != QDialog.Accepted:
             return
-        self._password = dialog.password()
+        password = dialog.password()
         if running:
             try:
-                self._controller.set_password(self._password)
+                self._controller.set_password(password)
             except ShareError as e:
                 self._share.add_activity("error", str(e))
+                return  # the old password still applies
+        self._password = password
 
     def _on_state_changed(self, running: bool) -> None:
         self._controls.set_running(running)
@@ -118,6 +119,10 @@ class MainWindow(QWidget):
         return "on" if self._controller.public_url else "off"
 
     def _on_remote_toggled(self, enabled: bool) -> None:
+        if enabled and self._password is None:
+            self._share.add_activity("error", "Set a password before opening the messenger to the internet")
+            self._share.set_remote_state(self._remote_state())  # put the switch back
+            return
         if enabled and not self._confirm_public():
             self._share.set_remote_state(self._remote_state())  # put the switch back
             return
@@ -128,15 +133,16 @@ class MainWindow(QWidget):
     def _confirm_public(self) -> bool:
         config = self._controller.config
         text = (
-            "This makes the shared folder reachable from the internet through ngrok.\n\n"
-            "Visitors need the one-time QR code and your password. Each QR code works for one "
-            "device only, and a new one appears after every connection."
+            "This makes the messenger reachable from the internet through ngrok.\n\n"
+            "Your password is then the only thing between strangers and this PC's messenger. Use a long "
+            "one, and turn this off when you no longer need it. ngrok can read the traffic it forwards."
         )
-        if config is not None and config.allow_upload:
-            text += "\n\nUploads are enabled, so they could also write files into this folder."
+        if config is not None and config.root is not None:
+            text += f"\n\nEveryone who gets in can also open the shared folder {config.root}"
+            text += " and upload files into it." if config.allow_upload else "."
         answer = QMessageBox.warning(
             self,
-            "Share over the internet?",
+            "Open the messenger to the internet?",
             text,
             QMessageBox.Yes | QMessageBox.Cancel,
             QMessageBox.Cancel,
@@ -150,7 +156,7 @@ class MainWindow(QWidget):
             return
         invite = self._controller.invite_token
         public = self._controller.public_url
-        local = with_invite(build_url(self._controls.selected_ip(), config.port), invite)
+        local = with_invite(build_url(self._controls.selected_ip(), config.port, https=config.messenger), invite)
         self._share.set_live(local, with_invite(public, invite) if public else None)
 
     def _on_tunnel_status(self, event: TunnelStatus) -> None:
@@ -164,10 +170,12 @@ class MainWindow(QWidget):
         if isinstance(event, TunnelStatus):
             self._on_tunnel_status(event)
         elif isinstance(event, (DeviceConnected, PasswordChanged)):
-            self._refresh_link()  # the QR code was used up or the password changed: show the new one
+            self._refresh_link()
         entry = describe(event)
         if entry is not None:
             self._share.add_activity(*entry)
+        if isinstance(event, ServerStarted) and self._controller.fingerprint:
+            self._share.add_activity("info", f"Certificate SHA-256: {self._controller.fingerprint}")
 
     # ---- window behaviour ----
     def paintEvent(self, _):
@@ -194,7 +202,7 @@ class MainWindow(QWidget):
             if path.is_file():
                 path = path.parent
             if path.is_dir():
-                self._controls.set_folder(str(path))
+                self._controls.share_folder(str(path))
                 break
 
     def closeEvent(self, event):

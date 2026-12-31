@@ -21,8 +21,8 @@ class TunnelError(ShareError):
 
 
 class Tunnel(Protocol):
-    def start(self, port: int) -> str:
-        """Expose `port` publicly and return the public https URL."""
+    def start(self, port: int, https: bool = False) -> str:
+        """Expose `port` publicly and return the public https URL. `https`: the local server uses TLS."""
         ...
 
     def stop(self) -> None: ...
@@ -39,12 +39,13 @@ class NgrokTunnel:
     def available() -> bool:
         return shutil.which("ngrok") is not None
 
-    def start(self, port: int) -> str:
+    def start(self, port: int, https: bool = False) -> str:
         if self._process is not None:
             raise TunnelError("Tunnel is already running")
+        target = f"https://127.0.0.1:{port}" if https else str(port)
         try:
             process = subprocess.Popen(
-                [self._binary, "http", str(port), "--log=stdout", "--log-format=json"],
+                [self._binary, "http", target, "--log=stdout", "--log-format=json"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
